@@ -95,7 +95,7 @@ spec:
           args:
             - --leader-elect
             - --health-probe-bind-address=:8081
-          image: icr.io/cpopen/ibm-ccx-ai-services-operator@sha256:0b6fb293477ba914c05cdb27695457e0bdeb45b89a1785dcb67ea0ffd215c528
+          image: icr.io/cpopen/ibm-ccx-ai-services-operator@sha256:55dc73602b39757ce40c4e2563a519513861a0a142df654a9c6c5fbc4d17a93f
           imagePullPolicy: IfNotPresent
           name: manager
           env:

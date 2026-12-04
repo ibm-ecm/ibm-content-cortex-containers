@@ -86,12 +86,12 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             - name: IBM_USAGE_METERING_OPERAND_IMAGE
-              value: icr.io/cpopen/cpfs/ibm-usage-metering-instance@sha256:f316e387c296a0a861637675da35e2f8d36e7949e94986ab811f237376e2b7bd
+              value: icr.io/cpopen/cpfs/ibm-usage-metering-instance@sha256:ca245102eed5ac579c268a180ea3ed5ed995874351bd2b8b2a1fc642a997799e
             - name: IBM_LICENSE_SERVICE_OPERAND_IMAGE
-              value: icr.io/cpopen/cpfs/ibm-licensing:4.2.24
+              value: icr.io/cpopen/cpfs/ibm-licensing:4.2.27
             - name: ENABLE_ROUTES
               value: "true"
-          image: icr.io/cpopen/ibm-usage-metering-operator@sha256:03a9b4fb478a7284367c5c4c55b8b0e153f281d032d89c14fa3bb4ace3058be6
+          image: icr.io/cpopen/ibm-usage-metering-operator@sha256:3d90328a177f69e15588a4ce532476daf5edc0bf8411100413d275937f8163fe
           livenessProbe:
             httpGet:
               path: /healthz

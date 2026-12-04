@@ -17,7 +17,7 @@ spec:
   displayName: IBM License Service Catalog
   publisher: IBM
   sourceType: grpc
-  image: icr.io/cpopen/ibm-licensing-catalog@sha256:3f085fa6205aac61c20d4254ddebfcacc4064c5d85455674a7ca5b0f1bccf0f3
+  image: icr.io/cpopen/ibm-licensing-catalog@sha256:322ef72ea66cb5295a1b1a26fb82409576fbb00bfc7e7c107a97a262d9c01659
   grpcPodConfig:
     securityContextConfig: restricted
   
