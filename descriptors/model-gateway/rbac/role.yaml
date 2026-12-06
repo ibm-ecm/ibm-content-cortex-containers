@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/instance: ibm-model-gateway
     app.kubernetes.io/managed-by: ibm-model-gateway
     app.kubernetes.io/name: ibm-model-gateway
-    release: 13.0.4
+    release: 13.0.8
 rules:
 # ── Core resources ────────────────────────────────────────────────────────────
 - apiGroups:

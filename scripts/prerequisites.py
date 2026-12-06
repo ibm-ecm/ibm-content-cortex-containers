@@ -62,6 +62,7 @@ from helper_scripts.generate.generate_secrets import GenerateSecrets
 from helper_scripts.generate.generate_sql import GenerateSql
 from helper_scripts.generate.generate_wdu import GenerateWDU
 from helper_scripts.generate.generate_model_gateway import GenerateModelGateway
+from helper_scripts.generate.private_registry import load_registry_config, airgap_configuration_path
 from helper_scripts.generate.generate_cnpg_redis import (
     GenerateCNPGRedis,
     CNPG_SUPERUSER,
@@ -98,6 +99,14 @@ state = {
 }
 
 console = Console(record=True)
+
+
+def _load_registry_config(namespace: str):
+    """
+    Private registry settings for generated CRs, or None unless deploy_operator.py saved a
+    private registry choice for this namespace in airgapDetails/<namespace>/airgap_configuration.toml.
+    """
+    return load_registry_config(airgap_configuration_path(namespace, os.getcwd()))
 
 
 def version_callback(value: bool):
@@ -1016,6 +1025,7 @@ def gather(
                     logger=state["logger"],
                     output_folder=_infra_folder,
                     block_storage_class=_block_sc,
+                    registry_config=_load_registry_config(namespace),
                 )
 
                 _infra_ok = True
@@ -1086,6 +1096,7 @@ def gather(
                 logger=state["logger"],
                 output_folder=_infra_folder,
                 block_storage_class=_wdu_block_sc,
+                registry_config=_load_registry_config(namespace),
             )
 
             _wdu_infra_ok = True
@@ -1491,6 +1502,45 @@ def _display_redis_discovery_info(
     console.print()
 
 
+def _detect_fncm_root_ca(namespace: str, logger) -> tuple[str | None, str | None]:
+    """Probe the cluster for a live FNCMCluster CR and extract its root CA secret.
+
+    Shared helper used for both WDU and Model Gateway non-component → component
+    upgrade scenarios.  Best-effort and non-blocking — returns (None, None)
+    silently if the cluster is unreachable or the CRD is not installed.
+
+    Args:
+        namespace: Kubernetes namespace to search for an FNCMCluster CR.
+        logger: Logger instance for debug/warning messages.
+
+    Returns:
+        A tuple ``(root_ca_secret, deployment_context)`` where both values are
+        read from the live CR's ``spec.shared_configuration`` block, or
+        ``(None, None)`` when no CR is found or the cluster is unavailable.
+    """
+    try:
+        from helper_scripts.utilities.kubernetes_utilites import KubernetesUtilities
+        k8s = KubernetesUtilities(logger=logger, require_connection=False)
+        if not k8s.connected:
+            logger.debug("_detect_fncm_root_ca: no cluster connection, skipping detection")
+            return None, None
+        cr = k8s.get_fncm_cluster_cr(namespace=namespace)
+        if not cr:
+            return None, None
+        shared = cr.get("spec", {}).get("shared_configuration", {})
+        root_ca = shared.get("root_ca_secret") or None
+        context = shared.get("sc_deployment_context") or None
+        cr_name = cr.get("metadata", {}).get("name", "unknown")
+        logger.info(
+            f"Detected FNCMCluster '{cr_name}' in namespace '{namespace}': "
+            f"root_ca_secret={root_ca!r}, sc_deployment_context={context!r}"
+        )
+        return root_ca, context
+    except Exception as exc:
+        logger.debug(f"_detect_fncm_root_ca: detection failed ({exc}), skipping")
+        return None, None
+
+
 @app.command()
 def generate():
     """
@@ -1860,6 +1910,13 @@ def generate():
         unified_display.add_ssl_mode_issue(correct_ssl_mode)
         unified_display.add_naming_convention_issues(incorrect_naming_convention)
     
+    # Live-detected root-CA values — initialized at function scope so the
+    # post-generate summary panels can always read them regardless of which
+    # branch of the else: block executes.
+    _wdu_live_root_ca: str | None = None
+    _wdu_live_context: str | None = None
+    _mg_live_root_ca: str | None = None   # MG has no sc_deployment_context field
+
     # Display all issues in unified UI
     if unified_display.display():
         exit(1)
@@ -1887,6 +1944,17 @@ def generate():
         state["logger"].info(f"Creating folder structure with vault_enabled={vault_enabled}")
         create_generate_folder(trusted_certs_present, namespace=namespace, create_metrics=content_generation_enabled, vault_enabled=vault_enabled)
 
+        # Trusted-cert Secrets are shared by every component's CR (Content, AI Services, Model
+        # Gateway), so generate them independent of whether Content is being generated.
+        # With vault enabled, create_generate_folder() creates no ssl/ folder to write them to.
+        if trusted_certs_present:
+            if vault_enabled:
+                state["logger"].warning(
+                    "Trusted certificates found but vault is enabled; "
+                    "trusted-cert Secrets are not generated and will not be added to the CRs")
+            else:
+                GenerateSecrets(deployment_properties=deployment_prop_dict,
+                                logger=state["logger"], namespace=namespace).create_trusted_secrets()
 
         if content_generation_enabled:
             console.print("\n[bold cyan]Generating Content Kubernetes Artifacts...[/bold cyan]\n")
@@ -1932,9 +2000,6 @@ def generate():
             if db_prop and db_prop_dict["DATABASE_SSL_ENABLE"]:
                 generate_secrets.create_ssl_db_secrets()
 
-            if trusted_certs_present:
-                generate_secrets.create_trusted_secrets()
-
             generate_sql = GenerateSql(db_prop_dict, state["logger"], namespace=namespace)
             if cpe_present:
                 generate_sql.create_gcd()
@@ -1960,7 +2025,8 @@ def generate():
                             customcomponent_properties=customcomponent_prop_dict,
                             idp_properties=idp_prop_dict,
                             scim_properties=scim_prop_dict,
-                            logger=state["logger"], namespace=namespace)
+                            logger=state["logger"], namespace=namespace,
+                            registry_config=_load_registry_config(namespace))
 
             cr.generate_cr()
 
@@ -1978,7 +2044,8 @@ def generate():
                     egress_properties={},  # Egress is derived from deployment_properties
                     namespace=namespace,
                     logger=state["logger"],
-                    console=console
+                    console=console,
+                    registry_config=_load_registry_config(namespace),
                 )
                 
                 # Generate all AI Services artifacts
@@ -1990,6 +2057,63 @@ def generate():
                 state["logger"].error(f"Error generating AI Services artifacts: {str(e)}")
                 state["logger"].exception("Detailed error:")
 
+        # ── WDU root-CA topology detection (non-WDU → WDU scenario) ──────────
+        # When WDU is the only component selected (CPE absent from deployment
+        # props), the generator defaults to Standalone / wdu-root-ca.  If an
+        # FNCMCluster CR already lives in the namespace, CPE only trusts its own
+        # CA, so we must use content-root-ca / FNCM context instead.
+        # We probe the live cluster here (best-effort), then ask the user.
+        # (_wdu_live_root_ca / _wdu_live_context are initialized at function scope above.)
+        _cpe_in_props_wdu = bool(deployment_prop_dict.get("CPE", False))
+
+        if wdu_prop and wdu_prop_dict and not _cpe_in_props_wdu:
+            _fncm_root_ca, _fncm_context = _detect_fncm_root_ca(namespace, state["logger"])
+            _fncm_detected = bool(_fncm_root_ca)
+
+            if _fncm_detected:
+                # A live FNCMCluster was found — ask the user whether WDU should
+                # integrate with it (uses its CA) or stay standalone.
+                print()
+                print(Panel(
+                    f"[bold cyan]An existing Content Cortex instance is detected in namespace "
+                    f"[white]{namespace}[/white].[/bold cyan]\n\n"
+                    f"  [dim]root_ca_secret       = {_fncm_root_ca}[/dim]\n"
+                    f"  [dim]sc_deployment_context = {_fncm_context or 'FNCM'}[/dim]",
+                    title="[bold cyan]🔍 Existing Content Cortex Detected[/bold cyan]",
+                    border_style="cyan",
+                    padding=(1, 2),
+                    expand=False,
+                ))
+                print()
+
+            if _fncm_detected and not state["silent"]:
+                from helper_scripts.utilities.questionary_utils import safe_questionary_prompt
+                _integrate = safe_questionary_prompt(
+                    questionary.confirm,
+                    exit_message="Operation cancelled by user.",
+                    message="Do you plan to integrate WDU with this Content Cortex instance?",
+                    default=True,
+                )
+                if _integrate:
+                    _wdu_live_root_ca = _fncm_root_ca
+                    _wdu_live_context = _fncm_context or "FNCM"
+                    state["logger"].info(
+                        f"User confirmed WDU integration with existing Content: "
+                        f"root_ca_secret={_wdu_live_root_ca}"
+                    )
+                else:
+                    state["logger"].info(
+                        "User declined WDU integration — keeping Standalone / wdu-root-ca"
+                    )
+            elif _fncm_detected and state["silent"]:
+                # In silent mode auto-confirm integration when a live CR is present.
+                _wdu_live_root_ca = _fncm_root_ca
+                _wdu_live_context = _fncm_context or "FNCM"
+                state["logger"].info(
+                    f"[silent] Auto-confirmed WDU integration with existing Content: "
+                    f"root_ca_secret={_wdu_live_root_ca}"
+                )
+
         # Generate WDU artifacts if WDU property file is present
         if wdu_prop and wdu_prop_dict:
             state["logger"].info("Generating WDU (Enhanced Extraction) artifacts")
@@ -1999,6 +2123,9 @@ def generate():
                     deployment_properties=deployment_prop_dict,
                     namespace=namespace,
                     logger=state["logger"],
+                    live_root_ca_secret=_wdu_live_root_ca,
+                    live_deployment_context=_wdu_live_context,
+                    registry_config=_load_registry_config(namespace),
                 )
                 if wdu_generator.generate_all():
                     state["logger"].info("WDU artifacts generated successfully")
@@ -2069,6 +2196,7 @@ def generate():
                         deployment_properties=deployment_prop_dict,
                         namespace=namespace,
                         logger=state["logger"],
+                        registry_config=_load_registry_config(namespace),
                     )
                     _placeholder_gen.generate_mg_postgres_external_secret(
                         host=_placeholder_gen.cnpg_mg_hostname(),
@@ -2189,6 +2317,7 @@ def generate():
                     deployment_properties=deployment_prop_dict,
                     namespace=namespace,
                     logger=state["logger"],
+                    registry_config=_load_registry_config(namespace),
                 )
 
                 # ── MG Postgres external secret ───────────────────────────────
@@ -2711,6 +2840,55 @@ def generate():
                 state["logger"].error(f"Error generating infra secrets: {str(e)}")
                 state["logger"].exception("Detailed error:")
 
+        # ── MG root-CA topology detection (non-MG → MG scenario) ─────────────
+        # Same logic as WDU: when MG is the only component selected (CPE absent
+        # from deployment props) and a live FNCMCluster CR exists, the user is
+        # asked whether MG should integrate with it (share its CA).
+        # ModelGateway CR has no sc_deployment_context field — only root_ca_secret.
+        _cpe_in_props_mg = bool(deployment_prop_dict.get("CPE", False))
+
+        if model_gateway_prop and model_gateway_prop_dict and not _cpe_in_props_mg:
+            _mg_fncm_root_ca, _ = _detect_fncm_root_ca(namespace, state["logger"])
+            _mg_fncm_detected = bool(_mg_fncm_root_ca)
+
+            if _mg_fncm_detected:
+                print()
+                print(Panel(
+                    f"[bold cyan]An existing Content Cortex instance is detected in namespace "
+                    f"[white]{namespace}[/white].[/bold cyan]\n\n"
+                    f"  [dim]root_ca_secret = {_mg_fncm_root_ca}[/dim]",
+                    title="[bold cyan]🔍 Existing Content Cortex Detected[/bold cyan]",
+                    border_style="cyan",
+                    padding=(1, 2),
+                    expand=False,
+                ))
+                print()
+
+            if _mg_fncm_detected and not state["silent"]:
+                from helper_scripts.utilities.questionary_utils import safe_questionary_prompt
+                _mg_integrate = safe_questionary_prompt(
+                    questionary.confirm,
+                    exit_message="Operation cancelled by user.",
+                    message="Do you plan to integrate Model Gateway with this Content Cortex instance?",
+                    default=True,
+                )
+                if _mg_integrate:
+                    _mg_live_root_ca = _mg_fncm_root_ca
+                    state["logger"].info(
+                        f"User confirmed MG integration with existing Content: "
+                        f"root_ca_secret={_mg_live_root_ca}"
+                    )
+                else:
+                    state["logger"].info(
+                        "User declined MG integration — keeping ibm-model-gateway-root-ca"
+                    )
+            elif _mg_fncm_detected and state["silent"]:
+                _mg_live_root_ca = _mg_fncm_root_ca
+                state["logger"].info(
+                    f"[silent] Auto-confirmed MG integration with existing Content: "
+                    f"root_ca_secret={_mg_live_root_ca}"
+                )
+
         # Generate Model Gateway artifacts if Model Gateway property file is present
         if model_gateway_prop and model_gateway_prop_dict:
             state["logger"].info("Generating Model Gateway artifacts")
@@ -2721,6 +2899,8 @@ def generate():
                     namespace=namespace,
                     ingress_properties=ingress_prop_dict,
                     logger=state["logger"],
+                    live_root_ca_secret=_mg_live_root_ca,
+                    registry_config=_load_registry_config(namespace),
                 )
                 if mg_generator.generate_all():
                     state["logger"].info("Model Gateway artifacts generated successfully")
@@ -2770,6 +2950,8 @@ def generate():
                 db_properties=db_prop_dict,
                 model_gateway_properties=model_gateway_prop_dict,
                 wdu_properties=wdu_prop_dict,
+                wdu_live_root_ca_secret=_wdu_live_root_ca,
+                mg_live_root_ca_secret=_mg_live_root_ca,
                 logger=state["logger"]
             )
             
@@ -2847,6 +3029,101 @@ def generate():
             expand=False
         ))
         print()
+
+    # ── Post-generate WDU root-CA summary ─────────────────────────────────────
+    # Show a concise summary of the root-CA decision that was applied so users
+    # always know which CA the generated CR is using and why.
+    _has_wdu = bool(wdu_prop and wdu_prop_dict)
+    _cpe_in_props = bool(deployment_prop_dict.get("CPE", False))
+    if _has_wdu and not _cpe_in_props:
+        if _wdu_live_root_ca:
+            # Live CR was detected AND the user (or silent mode) confirmed integration.
+            _ca_lines = [
+                f"[bold green]✓  WDU CR generated with Content-integrated root CA[/bold green]\n",
+                f"[white]The live FNCMCluster CA was detected and applied:[/white]\n",
+                f"  [cyan]root_ca_secret[/cyan]        = [bold]{_wdu_live_root_ca}[/bold]",
+                f"  [cyan]sc_deployment_context[/cyan] = [bold]{_wdu_live_context}[/bold]",
+            ]
+            print()
+            print(Panel(
+                "\n".join(_ca_lines),
+                title="[bold green]✓ WDU Root CA — Integrated[/bold green]",
+                border_style="green",
+                padding=(1, 2),
+                expand=False,
+            ))
+            print()
+        else:
+            # No live CR detected (or user declined integration) — Standalone path.
+            # Emit the advisory tip so the user can still correct it manually
+            # if their cluster was offline during generate.
+            _ca_lines = [
+                "[bold yellow]⚠  WDU CR generated with Standalone root CA[/bold yellow]\n",
+                "[white]No existing Content Cortex instance was found (or you chose not to "
+                "integrate), so the CR uses:[/white]\n",
+                "  [cyan]root_ca_secret[/cyan]        = [bold]wdu-root-ca[/bold]",
+                "  [cyan]sc_deployment_context[/cyan] = [bold]Standalone[/bold]\n",
+                "[bold]If Content is deployed in this namespace[/bold] and CPE rejects the "
+                "WDU certificate, re-run [dim]python3 prerequisites.py generate[/dim] while "
+                "connected to the cluster, or manually edit the CR:\n",
+                f"  [dim]root_ca_secret: wdu-root-ca       → content-root-ca[/dim]",
+                f"  [dim]sc_deployment_context: Standalone → FNCM[/dim]\n",
+                "[dim]💡 See: https://www.ibm.com/docs/en/content-cortex/26.0.1?"
+                "topic=tasks-adding-content-cortex-enhanced-extraction-existing-deployment[/dim]",
+            ]
+            print()
+            print(Panel(
+                "\n".join(_ca_lines),
+                title="[bold yellow]📋 Next Steps — WDU Root CA[/bold yellow]",
+                border_style="yellow",
+                padding=(1, 2),
+                expand=False,
+            ))
+            print()
+
+    # ── Post-generate Model Gateway root-CA summary ───────────────────────────
+    # Mirror of the WDU summary: show which root CA the generated MG CR uses.
+    # ModelGateway CR has no sc_deployment_context field — only root_ca_secret.
+    if _has_mg and not _cpe_in_props:
+        if _mg_live_root_ca:
+            # Live CR was detected AND the user (or silent mode) confirmed integration.
+            _mg_ca_lines = [
+                "[bold green]✓  Model Gateway CR generated with Content-integrated root CA[/bold green]\n",
+                "[white]The live FNCMCluster CA was detected and applied:[/white]\n",
+                f"  [cyan]root_ca_secret[/cyan] = [bold]{_mg_live_root_ca}[/bold]",
+            ]
+            print()
+            print(Panel(
+                "\n".join(_mg_ca_lines),
+                title="[bold green]✓ Model Gateway Root CA — Integrated[/bold green]",
+                border_style="green",
+                padding=(1, 2),
+                expand=False,
+            ))
+            print()
+        else:
+            # No live CR detected (or user declined integration) — Standalone path.
+            # Emit the advisory tip so the user can still correct it manually
+            # if their cluster was offline during generate.
+            _mg_ca_lines = [
+                "[bold yellow]⚠  Model Gateway CR generated with Standalone root CA[/bold yellow]\n",
+                "[white]No existing Content Cortex instance was found (or you chose not to "
+                "integrate), so the CR uses:[/white]\n",
+                "  [cyan]root_ca_secret[/cyan] = [bold]ibm-model-gateway-root-ca[/bold]\n",
+                "[bold]If Content is deployed in this namespace[/bold] and CPE rejects the "
+                "Model Gateway certificate, re-run [dim]python3 prerequisites.py generate[/dim] while "
+                "connected to the cluster, or manually edit the CR:\n",
+                "  [dim]root_ca_secret: ibm-model-gateway-root-ca → content-root-ca[/dim]",
+            ]
+            print()
+            print(Panel(
+                "\n".join(_mg_ca_lines),
+                title="[bold yellow]📋 Next Steps — Model Gateway Root CA[/bold yellow]",
+                border_style="yellow",
+                padding=(1, 2),
+                expand=False,
+            ))
+            print()
 
 
 @app.command()

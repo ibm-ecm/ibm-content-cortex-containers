@@ -1605,7 +1605,9 @@ def validate_image_details_file(logger, image_tag_file):
             exit(1)
         # Create dictionaries for property files if not None
         if image_prop:
-            image_prop_dict = image_prop.to_dict()
+            # Drop non-image top-level settings (e.g. FLATTEN_PATH); every
+            # remaining entry must be an image component table.
+            image_prop_dict = {k: v for k, v in image_prop.to_dict().items() if isinstance(v, dict)}
         else:
             image_prop_dict = {}
 

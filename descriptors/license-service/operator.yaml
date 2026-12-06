@@ -45,7 +45,7 @@ spec:
             - ibm-licensing-operator
           env:
             - name: IBM_LICENSING_IMAGE
-              value: icr.io/cpopen/cpfs/ibm-licensing@sha256:ae3ccf59dfa036316ba5b10b18b16dfcac46fe391cdfc548de61fecbebfdf3bd
+              value: icr.io/cpopen/cpfs/ibm-licensing@sha256:64283026ccb8432e105abee1814f8cc996300bcd830c1d1640acb0a5821bb155
             - name: WATCH_NAMESPACE
               value: "ibm-licensing"
             - name: OPERATOR_NAMESPACE
@@ -64,7 +64,7 @@ spec:
                   fieldPath: spec.serviceAccountName
             - name: CRD_RECONCILE_INTERVAL
               value: "300"
-          image: icr.io/cpopen/ibm-licensing-operator@sha256:88d59c7e1be2ef7df3bfb37184023fd5be75b881d90f719c5e472479b014345f
+          image: icr.io/cpopen/ibm-licensing-operator@sha256:8d5b6a3e7afa078b29550be5a5ebee2f18a790889d0d67507d087a46faee5fbe
           imagePullPolicy: IfNotPresent
           name: ibm-licensing-operator
           resources:

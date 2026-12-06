@@ -35,7 +35,7 @@ from ..utilities.operator_config import (
 from ..utilities.prerequisites_utilites import check_pem_cert_format, \
     connect_to_server
 from ..utilities.registry_auth import RegistryAuthenticator, RegistryConfig, RegistryCredentials
-from ..utilities.questionary_utils import handle_cancelled_prompt
+from ..utilities.questionary_utils import handle_cancelled_prompt, prompt_flatten_path
 
 
 # create a class to gather all deployment options from the user for the cleanup deployment script
@@ -100,6 +100,8 @@ class GatherOptions:
         self._private_registry_ssl_cert = ''
         self._private_registry_full_server = ''
         self._private_registry_path = ''
+        # True: images at <registry>/<image-name>; False: source path kept; None: not yet decided
+        self._private_registry_flatten_path = None
         self._private_catalog = True
         self._all_channels = False
         self._components = set()
@@ -199,6 +201,14 @@ class GatherOptions:
     @private_registry_full_server.setter
     def private_registry_full_server(self, value):
         self._private_registry_full_server = value
+
+    @property
+    def private_registry_flatten_path(self):
+        return self._private_registry_flatten_path
+
+    @private_registry_flatten_path.setter
+    def private_registry_flatten_path(self, value):
+        self._private_registry_flatten_path = value
 
     @property
     def private_registry_server(self):
@@ -1499,6 +1509,7 @@ class GatherOptions:
                 - is_airgapped: bool
                 - use_mirror_config: bool (if airgapped)
                 - use_private_registry: bool (if airgapped)
+                - flatten_path: bool (if airgapped; True when the images were copied flattened)
                 - enable_software_central: bool
                 - entitlement_key: str (if not airgapped)
                 - private_registry_details: dict (if using private registry)
@@ -1511,6 +1522,7 @@ class GatherOptions:
                 'is_airgapped': False,
                 'use_mirror_config': False,
                 'use_private_registry': False,
+                'flatten_path': None,
                 'enable_software_central': False,
                 'entitlement_key': '',
                 'private_registry_details': {}
@@ -1563,13 +1575,16 @@ class GatherOptions:
                     # Enhanced airgap configuration panel
                     airgap_config_info = Text()
                     airgap_config_info.append("⚠️  Airgapped Deployment Detected\n\n", style="bold yellow")
-                    airgap_config_info.append("Choose your image source configuration:\n\n", style="white")
-                    
+                    airgap_config_info.append("First, tell us how the images were copied (keep path or flatten path).\n", style="white")
+                    airgap_config_info.append("Then choose how the cluster pulls them:\n\n", style="white")
+
                     airgap_config_info.append("Option 1: Mirror Configuration\n", style="bold cyan")
                     airgap_config_info.append("  • Uses oc-mirror or similar mirroring tools\n", style="white")
                     airgap_config_info.append("  • Images mirrored to internal registry automatically\n", style="white")
                     airgap_config_info.append("  • No manual registry configuration needed\n", style="white")
-                    airgap_config_info.append("  • Ideal for OpenShift disconnected environments\n\n", style="white")
+                    airgap_config_info.append("  • Ideal for OpenShift disconnected environments\n", style="white")
+                    airgap_config_info.append("  • Only available when the image path was kept (not flattened)\n", style="bold yellow")
+                    airgap_config_info.append("  • An ImageDigestMirrorSet (IDMS) is generated for you to apply\n\n", style="white")
                     
                     airgap_config_info.append("Option 2: Private Registry\n", style="bold cyan")
                     airgap_config_info.append("  • Pull images from a private container registry\n", style="white")
@@ -1594,30 +1609,50 @@ class GatherOptions:
                         padding=(1, 2)
                     ))
                     print()
-                    
-                    image_source = questionary.select(
-                        "How are container images being provided?",
-                        choices=[
-                            questionary.Choice(
-                                title="Mirror Configuration - Using oc-mirror or similar tool",
-                                value="mirror"
-                            ),
-                            questionary.Choice(
-                                title="Private Registry - Pulling from a private container registry",
-                                value="registry"
-                            )
-                        ],
-                        style=Style([
-                            ('qmark', 'fg:cyan bold'),
-                            ('question', 'bold'),
-                            ('answer', 'fg:cyan bold'),
-                            ('pointer', 'fg:cyan bold'),
-                            ('highlighted', 'fg:cyan bold'),
-                        ])
-                    ).ask()
-                    
-                    # Handle cancellation
-                    image_source = handle_cancelled_prompt(image_source, "Image source selection cancelled by user")
+
+                    # Layout first: a flattened registry cannot be used through a mirror,
+                    # so the answer decides which image sources are offered.
+                    flatten_path = prompt_flatten_path(
+                        "How were the images copied to your registry (by load_images.py or your mirroring tool)?")
+                    airgap_config['flatten_path'] = flatten_path
+                    self._logger.info(f"Airgapped image layout: {'flatten' if flatten_path else 'keep path'}")
+                    print()
+
+                    image_source_choices = []
+                    if flatten_path:
+                        print(Panel.fit(
+                            "Mirror configuration is not available with flattened images.\n"
+                            "A mirror maps each source image to the same path in your registry, "
+                            "so the flattened names would not be found. Using a private registry.",
+                            style="yellow"
+                        ))
+                        print()
+                    else:
+                        image_source_choices.append(questionary.Choice(
+                            title="Mirror Configuration - Using oc-mirror or similar tool",
+                            value="mirror"
+                        ))
+                    image_source_choices.append(questionary.Choice(
+                        title="Private Registry - Pulling from a private container registry",
+                        value="registry"
+                    ))
+
+                    if len(image_source_choices) == 1:
+                        image_source = "registry"
+                    else:
+                        image_source = questionary.select(
+                            "How are container images being provided?",
+                            choices=image_source_choices,
+                            style=Style([
+                                ('qmark', 'fg:cyan bold'),
+                                ('question', 'bold'),
+                                ('answer', 'fg:cyan bold'),
+                                ('pointer', 'fg:cyan bold'),
+                                ('highlighted', 'fg:cyan bold'),
+                            ])
+                        ).ask()
+                        # Handle cancellation
+                        image_source = handle_cancelled_prompt(image_source, "Image source selection cancelled by user")
                     
                     if image_source == "mirror":
                         airgap_config['use_mirror_config'] = True
@@ -1625,6 +1660,8 @@ class GatherOptions:
                         print()
                         print(Panel.fit(
                             "✓ Mirror configuration selected\n\n"
+                            "[yellow]Note:[/yellow] The mirror redirects each source image to the same path in your "
+                            "registry. You will be asked for that registry next.\n\n"
                             "Software Central upload will be [bold red]disabled[/bold red] for license-advisor and usage-metering.\n"
                             "[yellow]Note:[/yellow] License and usage data must be uploaded manually to Software Central.",
                             style="green"
@@ -1648,7 +1685,6 @@ class GatherOptions:
                             'path': self._private_registry_path,
                             'validated': self._private_registry_valid
                         }
-                        
                         print()
                         print(Panel.fit(
                             "✓ Private registry validated\n\n"
@@ -1657,6 +1693,14 @@ class GatherOptions:
                             style="green"
                         ))
                     
+                    print()
+                    print(Panel.fit(
+                        "Entitlement key skipped\n\n"
+                        "An IBM Entitlement Key is not requested for airgapped deployments.",
+                        style="yellow"
+                    ))
+                    self._logger.info("Airgapped deployment: entitlement key skipped")
+
                     # Airgapped = no Software Central upload
                     airgap_config['enable_software_central'] = False
                     
@@ -1669,81 +1713,16 @@ class GatherOptions:
                         style="green"
                     ))
                     
-                    # Directly prompt for entitlement key without intermediate question
-                    while True:
-                        print()
-                        answer = questionary.password(
-                            "Enter your IBM Entitlement Registry key:",
-                            style=Style([
-                                ('qmark', 'fg:cyan bold'),
-                                ('question', 'bold'),
-                                ('answer', 'fg:cyan bold'),
-                            ])
-                        ).ask()
-                        
-                        # Handle cancellation
-                        answer = handle_cancelled_prompt(answer, "IBM Entitlement Registry key entry cancelled by user")
-                        
-                        if ':' in answer:
-                            username = answer.split(':')[0]
-                            password = answer.split(':')[1]
-                            self._entitlement_key = password
-                        else:
-                            username = "cp"
-                            self._entitlement_key = answer
-                        
-                        if not self._entitlement_key:
-                            print()
-                            print("[prompt.invalid]IBM Entitlement Registry key cannot be empty. Please try again.")
-                            self._logger.debug("IBM Entitlement Registry key cannot be empty. Please try again.")
-                            continue
-                        else:
-                            self._logger.info("Collected IBM Entitlement Registry key.")
-                            # Use HTTP-based authentication (no podman required)
-                            try:
-                                registry_config = RegistryConfig.from_url(
-                                    url=f"https://{self._registry}",
-                                    tls_verify=False
-                                )
-                                credentials = RegistryCredentials(
-                                    username=username,
-                                    password=self._entitlement_key
-                                )
-                                authenticator = RegistryAuthenticator(registry_config, credentials, self._logger)
-                                auth_result = authenticator.authenticate_http()
-                                self._entitlement_key_valid = auth_result.success
-                            except Exception as e:
-                                self._logger.error(f"HTTP authentication failed: {e}")
-                                self._entitlement_key_valid = False
-                        
-                        if not self._entitlement_key_valid:
-                            print()
-                            self._logger.debug("IBM Entitlement key could not be validated.")
-                            print("[prompt.invalid]IBM Entitlement key could not be validated. Please try again.")
-                            continue
-                        
-                        break
-                    
-                    if self._entitlement_key_valid:
-                        airgap_config['entitlement_key'] = self._entitlement_key
-                        airgap_config['enable_software_central'] = True
-                        
-                        self._logger.info("Successfully authenticated with IBM Entitled Registry")
-                        print()
-                        print(Panel.fit(
-                            "✓ IBM Entitlement Key validated\n\n"
-                            "Software Central upload will be [bold green]enabled[/bold green] for license-advisor and usage-metering.",
-                            style="green"
-                        ))
-                    else:
-                        self._logger.error("Failed to validate IBM Entitlement Key")
-                        print()
-                        print(Panel.fit(
-                            "❌ IBM Entitlement Key validation failed\n\n"
-                            "Cannot proceed without valid credentials.",
-                            style="bold red"
-                        ))
-                        raise typer.Exit(code=1)
+                    self._prompt_validated_entitlement_key()
+                    airgap_config['entitlement_key'] = self._entitlement_key
+                    airgap_config['enable_software_central'] = True
+
+                    print()
+                    print(Panel.fit(
+                        "✓ IBM Entitlement Key validated\n\n"
+                        "Software Central upload will be [bold green]enabled[/bold green] for license-advisor and usage-metering.",
+                        style="green"
+                    ))
             else:
                 # Silent mode - read from configuration
                 # This will be handled by silent_gather.py
@@ -1758,6 +1737,51 @@ class GatherOptions:
         except Exception as e:
             self._logger.exception(f"Exception in collect_airgap_configuration: {str(e)}")
             raise
+
+    def _prompt_validated_entitlement_key(self):
+        """Prompt until a valid IBM Entitlement Registry key is entered; stores it on self."""
+        while True:
+            print()
+            answer = questionary.password(
+                "Enter your IBM Entitlement Registry key:",
+                style=Style([
+                    ('qmark', 'fg:cyan bold'),
+                    ('question', 'bold'),
+                    ('answer', 'fg:cyan bold'),
+                ])
+            ).ask()
+
+            answer = handle_cancelled_prompt(answer, "IBM Entitlement Registry key entry cancelled by user")
+
+            if ':' in answer:
+                username, self._entitlement_key = answer.split(':')[0], answer.split(':')[1]
+            else:
+                username, self._entitlement_key = "cp", answer
+
+            if not self._entitlement_key:
+                print()
+                print("[prompt.invalid]IBM Entitlement Registry key cannot be empty. Please try again.")
+                self._logger.debug("IBM Entitlement Registry key cannot be empty. Please try again.")
+                continue
+
+            self._logger.info("Collected IBM Entitlement Registry key.")
+            try:
+                registry_config = RegistryConfig.from_url(url=f"https://{self._registry}", tls_verify=False)
+                credentials = RegistryCredentials(username=username, password=self._entitlement_key)
+                authenticator = RegistryAuthenticator(registry_config, credentials, self._logger)
+                self._entitlement_key_valid = authenticator.authenticate_http().success
+            except Exception as e:
+                self._logger.error(f"HTTP authentication failed: {e}")
+                self._entitlement_key_valid = False
+
+            if not self._entitlement_key_valid:
+                print()
+                self._logger.debug("IBM Entitlement key could not be validated.")
+                print("[prompt.invalid]IBM Entitlement key could not be validated. Please try again.")
+                continue
+
+            self._logger.info("Successfully authenticated with IBM Entitled Registry")
+            return
 
     # Function to collect and validate the entitlement key
     def collect_verify_entitlement_key(self):

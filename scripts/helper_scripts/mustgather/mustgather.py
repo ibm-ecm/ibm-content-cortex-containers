@@ -585,25 +585,22 @@ class MustGather:
             self._logger.info("Unable to retrieve Network Policy Templates, caught %s Skipping...", e)
     
     def auto_apply_networkpolicy(self):
-        content_egress_folder_path=os.path.join(self._mustgather_folder, "templates","Content","egress")
-        content_ingress_folder_path=os.path.join(self._mustgather_folder, "templates","Content","ingress")
-        ier_egress_folder_path=os.path.join(self._mustgather_folder, "templates","IER","egress")
-        ier_ingress_folder_path=os.path.join(self._mustgather_folder, "templates","IER","ingress")
-        iccsap_egress_folder_path=os.path.join(self._mustgather_folder, "templates","ICCSAP","egress")
-        iccsap_ingress_folder_path=os.path.join(self._mustgather_folder, "templates","ICCSAP","ingress")
-        ccxmo_egress_folder_path=os.path.join(self._mustgather_folder, "templates","CCXMO","egress")
-        ccxmo_ingress_folder_path=os.path.join(self._mustgather_folder, "templates","CCXMO","ingress")
-        # Get all yaml and yml files from the egress and ingress folders
-        egress_files = list(Path(content_egress_folder_path).glob("*.yaml")) + list(Path(content_egress_folder_path).glob("*.yml")) + list(Path(ier_egress_folder_path).glob("*.yaml")) + list(Path(ier_egress_folder_path).glob("*.yml")) + list(Path(iccsap_egress_folder_path).glob("*.yaml")) + list(Path(iccsap_egress_folder_path).glob("*.yml")) + list(Path(ccxmo_egress_folder_path).glob("*.yaml")) + list(Path(ccxmo_egress_folder_path).glob("*.yml"))
-        ingress_files = list(Path(content_ingress_folder_path).glob("*.yaml")) + list(Path(content_ingress_folder_path).glob("*.yml")) + list(Path(ier_ingress_folder_path).glob("*.yaml")) + list(Path(ier_ingress_folder_path).glob("*.yml")) + list(Path(iccsap_ingress_folder_path).glob("*.yaml")) + list(Path(iccsap_ingress_folder_path).glob("*.yml")) + list(Path(ccxmo_ingress_folder_path).glob("*.yaml")) + list(Path(ccxmo_ingress_folder_path).glob("*.yml"))
+        # Get all yaml and yml files from the egress and ingress folders of each component
+        egress_files = []
+        ingress_files = []
+        for component in ("Content", "IER", "ICCSAP", "CCXMO", "ai-services"):
+            for direction, files in (("egress", egress_files), ("ingress", ingress_files)):
+                folder_path = Path(self._mustgather_folder, "templates", component, direction)
+                files.extend(folder_path.glob("*.yaml"))
+                files.extend(folder_path.glob("*.yml"))
         if len(egress_files) == 0:
-            self._logger.info(f"No egress network policy files found in FNCMNetworkPolicies/{self._namespace}")
+            self._logger.info(f"No egress network policy files found in CCXNetworkPolicies/{self._namespace}")
             print()
-            print(Panel.fit(Text(f"No egress network policy files found in FNCMNetworkPolicies/{self._namespace}/templates/*/egress/"), style="bold red"))
+            print(Panel.fit(Text(f"No egress network policy files found in CCXNetworkPolicies/{self._namespace}/templates/*/egress/"), style="bold red"))
         if len(ingress_files) == 0:
-            self._logger.info(f"No ingress network policy files found in CASNetworkPolicies/")
+            self._logger.info(f"No ingress network policy files found in CCXNetworkPolicies/{self._namespace}/templates/*/ingress/")
             print()
-            print(Panel.fit(Text(f"No ingress network policy files found in FNCMNetworkPolicies/{self._namespace}/templates/*/ingress/"), style="bold red"))
+            print(Panel.fit(Text(f"No ingress network policy files found in CCXNetworkPolicies/{self._namespace}/templates/*/ingress/"), style="bold red"))
         if len(egress_files) == 0 and len(ingress_files) == 0:
             return
 

@@ -1495,9 +1495,12 @@ class Property:
                     "The GraphQL server endpoint URL.",
                     "IMPORTANT: Since Content operator is not deployed with AI Services,",
                     "you must provide the external or internal GraphQL endpoint URL.",
-                    "The URL must end with: /content-services-graphql/graphql",
+                    "Provide the full GraphQL URL ending in /graphql. If no path is given,",
+                    "/content-services-graphql/graphql is appended automatically.",
                     "If using HTTPS, place the SSL certificate in: propertyFile/<namespace>/ssl-certs/graphql/",
-                    "Example: https://your-content-host.example.com/content-services-graphql/graphql"
+                    "If using HTTP (non-SSL), no certificate is required and the graphql folder can stay empty.",
+                    "Example (Content containers): https://your-content-host.example.com/content-services-graphql/graphql",
+                    "Example (traditional WAS): https://your-content-host.example.com:9443/content-services/graphql"
                 ]
 
                 integration_prop['AUTH_MODE']['value'] = "dual"
@@ -1546,6 +1549,9 @@ class Property:
 
         When USE_IBM_CNPG=false (external) every field is kept so the customer
         fills in the connection details in the written TOML sections.
+
+        FS_GROUP_ID is only relevant on CNCF (non-OCP) platforms — it is removed from
+        the output for OCP/ROKS so the customer is not asked to fill in an irrelevant field.
         """
         try:
             props = copy.deepcopy(self._wdu_properties)
@@ -1557,6 +1563,13 @@ class Property:
                               "SSL_ENABLED", "SSL_MODE", "CNPG_INSTANCES", "CNPG_STORAGE_SIZE"):
                     pg.pop(field, None)
                 self._logger.info("WDU IBM CNPG: stripped connection and sizing fields from property file")
+
+            # FS_GROUP_ID is only written for CNCF (platform == "other").
+            # On OCP/ROKS the SCC injects fsGroup automatically — do not present this field.
+            platform = getattr(self._gather, "platform", "")
+            if platform != "other":
+                props.pop("FS_GROUP_ID", None)
+                self._logger.info("WDU: omitting FS_GROUP_ID from property file (OCP/ROKS platform)")
 
             return props
         except Exception as e:
@@ -1592,9 +1605,19 @@ class Property:
                                   value=enable_wxai,
                                   note=enable_wxai_entry.get("comment", []))
 
-            # Write any other top-level scalar keys (none currently, but future-proof).
+            # FS_GROUP_ID — written immediately after WDU_ENABLE_WXAI when present.
+            # populate_wdu_propertyfile() already strips this key for non-CNCF platforms,
+            # so it only appears here when the customer needs to fill it in.
+            group_id_entry = wdu_properties.get("FS_GROUP_ID")
+            if group_id_entry:
+                self.__write_property(doc=wdu_doc,
+                                      key="FS_GROUP_ID",
+                                      value=group_id_entry.get("value", "<Required>"),
+                                      note=group_id_entry.get("comment", []))
+
+            # Write any other top-level scalar keys (future-proof).
             for key, value in wdu_properties.items():
-                if key in ("postgres", "wxai", "WDU_ENABLE_WXAI", "storage"):
+                if key in ("postgres", "wxai", "WDU_ENABLE_WXAI", "FS_GROUP_ID", "storage"):
                     continue
                 self.__write_property(doc=wdu_doc,
                                       key=key,

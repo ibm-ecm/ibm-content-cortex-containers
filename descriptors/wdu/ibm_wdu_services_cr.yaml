@@ -83,5 +83,5 @@ spec:
       ## Image repository for WDU runtime and models containers.
       ## Defaults to cp.icr.io/cp/cp4a/iadp.
       repository: cp.icr.io/cp/cp4a/iadp
-      tag: "26.0.1"
+      tag: "26.0.1-IF002"
       pull_policy: "IfNotPresent"

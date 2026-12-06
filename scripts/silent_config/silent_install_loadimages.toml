@@ -41,3 +41,13 @@ PRIVATE_REGISTRY_SSL_ENABLED = true
 # Certificate must be in PEM format.
 # Alternatively, disable certificate verification with the --tls-verify=false flag.
 PRIVATE_REGISTRY_SSL_CRT_PATH = "/path/to/my/certificate.crt"
+
+# How image paths are created in the private registry.
+# Some registries limit repository path depth or naming - choose what your registry supports.
+# Example source image: cp.icr.io/cp/cp4a/fncm/cpe:<Image_tag_or_image_digest>
+#   true  (flatten):   <PRIVATE_REGISTRY_URL>/cpe:<Image_tag_or_image_digest>
+#   false (keep path): <PRIVATE_REGISTRY_URL>/cp/cp4a/fncm/cpe:<Image_tag_or_image_digest>
+# load_images.py does not record this choice. Set the same value as PRIVATE_REGISTRY_FLATTEN_PATH in
+# the deploy_operator.py silent config; if that is left unset, deploy_operator.py assumes keep path.
+# Valid values: [true; false]  (default: false)
+PRIVATE_REGISTRY_FLATTEN_PATH = false

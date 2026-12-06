@@ -21,7 +21,7 @@ metadata:
     app.kubernetes.io/instance: ibm-model-gateway
     app.kubernetes.io/managed-by: ibm-model-gateway
     app.kubernetes.io/name: ibm-model-gateway
-    release: 13.0.4
+    release: 13.0.8
 spec:
 
   ############################################################################
@@ -29,7 +29,7 @@ spec:
   ############################################################################
 
   ## Version of the modelgateway operator being deployed.
-  version: 13.0.4
+  version: 13.0.8
 
   ## Must be accepted to proceed with installation.
   license:

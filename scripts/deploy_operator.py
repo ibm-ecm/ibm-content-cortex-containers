@@ -47,6 +47,10 @@ from helper_scripts.utilities.interface import (
 from helper_scripts.utilities.questionary_utils import safe_questionary_prompt
 from helper_scripts.utilities.utilities import prereq_checks, read_version_toml, create_deployment_info, \
     create_version_info
+from helper_scripts.generate.private_registry import (
+    write_idms, normalize_registry, save_airgap_configuration,
+    IMAGE_SOURCE_PRIVATE_REGISTRY, IMAGE_SOURCE_MIRROR, IMAGE_SOURCE_CONNECTED,
+)
 from helper_scripts.utilities.config_models import validate_deploy_operator_config
 from helper_scripts.utilities.operator_config import (
     OperatorType, get_all_operators, get_operator_metadata,
@@ -1702,6 +1706,166 @@ def display_health_check_results(success: bool, warnings: list[str], metrics: di
 
 
 
+def _resolve_airgap_settings(state: dict, silent: bool = False) -> None:
+    """
+    Resolve the airgap image source, registry and image layout ONCE, and hand the result to
+    every consumer: state["airgap_config"] (operator Helm values, IDMS) and
+    airgapDetails/<namespace>/airgap_configuration.toml (prerequisites.py generated CRs).
+
+    Image source: "private_registry", "mirror" or "connected".
+    Layout (airgap_config["flatten_path"]): keep path or flatten, from the interactive answer or
+    the silent PRIVATE_REGISTRY_FLATTEN_PATH; keep path when not set.  Mirror always keeps the path.
+
+    Private registry: the registry and layout are used as given, with no confirmation prompt.
+    Mirror: the registry comes from the silent PRIVATE_REGISTRY_URL or an interactive prompt.
+    """
+    airgap_config = state.setdefault("airgap_config", {})
+    namespace = getattr(state.get("setup"), 'namespace', '') or 'default'
+
+    if airgap_config.get('use_private_registry'):
+        source = IMAGE_SOURCE_PRIVATE_REGISTRY
+        details = airgap_config.setdefault('private_registry_details', {})
+        registry = normalize_registry(details.get('full_server', ''))
+        flatten = airgap_config.get('flatten_path')
+        origin = "airgap configuration"
+        if flatten is None:
+            flatten, origin = False, "default"
+        details['flatten_path'] = flatten
+    elif airgap_config.get('use_mirror_config'):
+        source = IMAGE_SOURCE_MIRROR
+        flatten, origin = False, "mirror (keep path only)"
+        registry = normalize_registry(airgap_config.get('mirror_registry', ''))
+        if not registry and silent:
+            print(Panel.fit(
+                "❌ Mirror registry not set\n\n"
+                "MIRROR_CONFIG = true needs the registry your images are mirrored to. "
+                "Set PRIVATE_REGISTRY_URL in the silent config.",
+                style="bold red"))
+            state["logger"].error("Silent mirror configuration: PRIVATE_REGISTRY_URL is not set")
+            raise typer.Exit(code=1)
+        if not registry:
+            answer = safe_questionary_prompt(
+                questionary.text,
+                "Deployment cancelled by user",
+                message="Enter the registry your images are mirrored to (host[:port][/path]):")
+            registry = normalize_registry(answer)
+        if not registry:
+            state["logger"].warning("No mirror registry provided; ImageDigestMirrorSet will not be generated")
+        airgap_config['mirror_registry'] = registry
+    else:
+        source, registry, flatten, origin = IMAGE_SOURCE_CONNECTED, "", False, "connected"
+
+    airgap_config['flatten_path'] = flatten
+    try:
+        path = save_airgap_configuration(namespace, source, registry, flatten)
+    except Exception as e:
+        if source == IMAGE_SOURCE_CONNECTED:
+            state["logger"].warning(f"Could not save the airgap configuration for namespace {namespace}: {e}")
+            return
+        # Without this file prerequisites.py treats the deployment as connected and generates CRs
+        # that point at the IBM registries, so an airgapped deployment must not continue.
+        print(Panel.fit(
+            "❌ Could not save the airgap configuration\n\n"
+            f"Namespace: {namespace}\n"
+            f"Error: {e}\n\n"
+            "Without it the generated CRs would use the IBM registries instead of your "
+            "private registry or mirror. Check that the airgapDetails directory is writable and re-run.",
+            style="bold red"))
+        state["logger"].error(f"Could not save the airgap configuration for namespace {namespace}: {e}")
+        raise typer.Exit(code=1)
+    state["logger"].info(
+        f"Airgap configuration saved to {path}: image source={source}, registry={registry or '-'}, "
+        f"layout={'flatten' if flatten else 'keep path'} (source: {origin})")
+
+
+def _build_image_pull_secret_data(setup, logger=None) -> Optional[dict]:
+    """
+    Data for the ``ibm-entitlement-key`` dockerconfigjson secret, or None when there are no
+    credentials to put in it.
+
+    Private registry credentials are used when validated; otherwise the IBM entitlement key.
+    Airgapped deployments skip the entitlement key, so None is returned for mirror mode and the
+    caller skips the secret.
+    """
+    import base64
+
+    def _encode(server, username, password):
+        auths = '{{"auths": {{"{}": {{"username": "{}", "password": "{}", "email": "example@example.com"}}}}}}'.format(
+            server, username, password)
+        return {'.dockerconfigjson': base64.b64encode(bytes(auths, 'utf-8')).decode('utf-8')}
+
+    if getattr(setup, 'private_registry_valid', False):
+        if logger:
+            logger.info(f"Creating image pull secret for private registry: {setup.private_registry_full_server}")
+        return _encode(setup.private_registry_full_server, setup.private_registry_username,
+                       setup.private_registry_password)
+
+    entitlement_key = getattr(setup, 'entitlement_key', None)
+    if not entitlement_key:
+        return None
+    if logger:
+        logger.info('Creating image pull secret for IBM Entitlement Registry')
+    return _encode(getattr(setup, 'registry', 'cp.icr.io'), "cp", entitlement_key)
+
+
+def _generate_mirror_idms(state: dict, silent: bool = False) -> None:
+    """
+    Mirror configuration: write an ImageDigestMirrorSet for the user to apply.
+
+    A mirror redirects each source image to the same path under the mirror registry, so it only
+    works with the image path kept; the interactive flow and the silent config validation
+    already refuse flatten with mirror.  The registry is the one _resolve_airgap_settings
+    stored in state["airgap_config"]["mirror_registry"].  No-op unless the mirror option was
+    chosen.
+    """
+    airgap_config = state.get("airgap_config", {})
+    if not airgap_config.get('use_mirror_config'):
+        return
+    if airgap_config.get('flatten_path'):
+        print(Panel.fit(
+            "❌ Mirror configuration cannot be used with flattened images\n\n"
+            "A mirror maps each source image to the same path in your registry, so the flattened "
+            "names will not be found.\n\n"
+            "Re-run and choose [bold]keep path[/bold], or select [bold]Private Registry[/bold].",
+            style="bold red"))
+        state["logger"].error("Mirror configuration selected together with flattened image paths")
+        raise typer.Exit(code=1)
+
+    registry = normalize_registry(airgap_config.get('mirror_registry', ''))
+    if not registry:
+        state["logger"].warning("No mirror registry provided; ImageDigestMirrorSet not generated")
+        return
+
+    namespace = getattr(state["setup"], 'namespace', '') or 'default'
+    path, count, _ = write_idms(registry, namespace)
+    if not path:
+        state["logger"].warning("No images found in imageDetails.toml; ImageDigestMirrorSet not generated")
+        return
+
+    state["logger"].info(f"Generated ImageDigestMirrorSet with {count} mirror entries for {registry}: {path}")
+    note = (
+        f"✓ ImageDigestMirrorSet generated ({count} mirror entries to [cyan]{registry}[/cyan])\n\n"
+        f"File: [cyan]{os.path.relpath(path)}[/cyan]\n\n"
+        "[yellow]Open another terminal[/yellow] and complete these steps as cluster-admin before continuing:\n"
+        "  1. Apply the ImageDigestMirrorSet. Applying it makes the nodes reload, which can take a while:\n"
+        f"       [bold]oc apply -f {os.path.relpath(path)}[/bold]\n"
+        "       [bold]oc get mcp[/bold]   (wait until UPDATED is True)\n"
+        f"  2. If [cyan]{registry}[/cyan] requires authentication, add its credentials to the cluster's "
+        "global pull secret (openshift-config/pull-secret)."
+    )
+    print(Panel.fit(note, style="green"))
+
+    if silent:
+        return
+    while not safe_questionary_prompt(
+        questionary.confirm,
+        "Deployment cancelled by user",
+        message="Have you completed the steps above?",
+        default=False,
+    ):
+        print("Complete the steps above in another terminal, then answer yes to continue (Ctrl+C to cancel).")
+
+
 def _build_operator_custom_values(operator_string: str, namespace: str, state: dict) -> dict | None:
     """
     Return the custom Helm values dict for a given operator, or None if no overrides
@@ -1717,9 +1881,15 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
     enable_software_central = airgap_config.get('enable_software_central', False)
 
     # The full registry string (host:port/path) that load_images.py pushes images to.
-    # Images are stored as:  <full_server>/<image-leaf-name>
-    # e.g. harbor.company.com:5000/myproject/ibm-usage-metering-operator
+    # Flattened (default):  <full_server>/<image-leaf-name>
+    #   e.g. harbor.company.com:5000/myproject/ibm-usage-metering-operator
+    # Keep path:            <full_server>/<source-path-without-registry-host>
+    #   e.g. harbor.company.com:5000/myproject/cpopen/ibm-usage-metering-operator
     full_server = private_registry_details.get('full_server', '') if use_private_registry else ''
+    flatten_path = private_registry_details.get('flatten_path', False)
+    # All operator images are sourced from icr.io/cpopen/..., so when the path is kept
+    # they live under a "cpopen" segment.
+    operator_prefix = "" if flatten_path else "cpopen/"
 
     if operator_string == "usage-metering":
         custom_values = {}
@@ -1743,16 +1913,18 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
         #   {{ ibmUsageMetering.imagePullPrefix | default global.imagePullPrefix }}
         #   {{ if imageRegistryNamespaceOperator }}/{{ ... }}{{ end }}/ibm-usage-metering-operator
         # Operand images (lines 48, 50) use imageRegistryNamespaceOperand the same way.
-        # load_images.py pushes to <full_server>/<leaf-name> with no extra namespace segment,
-        # so set imagePullPrefix directly on ibmUsageMetering (takes priority over global)
-        # and clear both namespace fields so no extra path segment is inserted.
+        # Flattened: load_images.py pushes to <full_server>/<leaf-name> with no extra namespace
+        # segment, so set imagePullPrefix directly on ibmUsageMetering (takes priority over
+        # global) and clear both namespace fields so no extra path segment is inserted.
+        # Keep path: leave the chart defaults (cpopen, cpopen/cpfs) which match the source paths.
         if use_private_registry and full_server:
             custom_values.setdefault("global", {})
             custom_values["global"]["imagePullPrefix"] = full_server
             custom_values.setdefault("ibmUsageMetering", {})
             custom_values["ibmUsageMetering"]["imagePullPrefix"] = full_server
-            custom_values["ibmUsageMetering"]["imageRegistryNamespaceOperator"] = ""
-            custom_values["ibmUsageMetering"]["imageRegistryNamespaceOperand"] = ""
+            if flatten_path:
+                custom_values["ibmUsageMetering"]["imageRegistryNamespaceOperator"] = ""
+                custom_values["ibmUsageMetering"]["imageRegistryNamespaceOperand"] = ""
             state["logger"].info(f"Overriding usage-metering registry for private registry: {full_server}")
 
     elif operator_string == "license-service":
@@ -1772,20 +1944,22 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
 
         # Private registry override — always applied when air-gapped.
         # Template assembles: global.imagePullPrefix[/ibmLicensing.imageRegistryNamespaceOperator]/image-name
-        # load_images.py pushes to <full_server>/<leaf-name>, so set imagePullPrefix = full_server
-        # and clear both namespace fields so no extra path segment is inserted.
+        # Flattened: load_images.py pushes to <full_server>/<leaf-name>, so set imagePullPrefix =
+        # full_server and clear both namespace fields so no extra path segment is inserted.
+        # Keep path: leave the chart default namespaces (cpopen, cpopen/cpfs).
         if use_private_registry and full_server:
             custom_values["global"] = {"imagePullPrefix": full_server}
-            custom_values.setdefault("ibmLicensing", {})
-            custom_values["ibmLicensing"]["imageRegistryNamespaceOperator"] = ""
-            custom_values["ibmLicensing"]["imageRegistryNamespaceOperand"] = ""
+            if flatten_path:
+                custom_values.setdefault("ibmLicensing", {})
+                custom_values["ibmLicensing"]["imageRegistryNamespaceOperator"] = ""
+                custom_values["ibmLicensing"]["imageRegistryNamespaceOperand"] = ""
             state["logger"].info(f"Overriding license-service registry for private registry: {full_server}")
 
     elif operator_string == "ai-services":
         if use_private_registry and full_server:
             # image.repository is the full path without the digest/tag.
             # load_images.py pushes ibm-ccx-ai-services-operator to <full_server>/<leaf>.
-            image_repository = f"{full_server}/ibm-ccx-ai-services-operator"
+            image_repository = f"{full_server}/{operator_prefix}ibm-ccx-ai-services-operator"
             custom_values = {"image": {"repository": image_repository}}
             state["logger"].info(f"Overriding AI Services operator image repository for private registry: {image_repository}")
         elif state.get("dev", False):
@@ -1795,7 +1969,7 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
 
     elif operator_string == "content":
         if use_private_registry and full_server:
-            image_repository = f"{full_server}/icp4a-content-operator"
+            image_repository = f"{full_server}/{operator_prefix}icp4a-content-operator"
             custom_values = {"image": {"repository": image_repository}}
             state["logger"].info(f"Overriding Content operator image repository for private registry: {image_repository}")
         elif state.get("dev", False):
@@ -1805,7 +1979,7 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
 
     elif operator_string == "model-gateway":
         if use_private_registry and full_server:
-            image_repository = f"{full_server}/ibm-cpd-model-gateway-operator"
+            image_repository = f"{full_server}/{operator_prefix}ibm-cpd-model-gateway-operator"
             custom_values = {"image": {"repository": image_repository}}
             state["logger"].info(f"Overriding Model Gateway image repository for private registry: {image_repository}")
         elif state.get("dev", False):
@@ -1813,7 +1987,7 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
 
     elif operator_string == "enhanced-extraction":
         if use_private_registry and full_server:
-            image_repository = f"{full_server}/ibm-ccx-wdu-services-operator"
+            image_repository = f"{full_server}/{operator_prefix}ibm-ccx-wdu-services-operator"
             custom_values = {"image": {"repository": image_repository}}
             state["logger"].info(f"Overriding Enhanced Extraction image repository for private registry: {image_repository}")
         elif state.get("dev", False):
@@ -1823,7 +1997,7 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
 
     elif operator_string == "redis":
         if use_private_registry and full_server:
-            image_repository = f"{full_server}/ibm-redis-cp-operator"
+            image_repository = f"{full_server}/{operator_prefix}ibm-redis-cp-operator"
             custom_values = {"image": {"repository": image_repository}}
             state["logger"].info(f"Overriding Redis image repository for private registry: {image_repository}")
         elif state.get("dev", False):
@@ -1838,12 +2012,29 @@ def _build_operator_custom_values(operator_string: str, namespace: str, state: d
         }
         state["logger"].info(f"Setting CNPG operator/instance namespace to: {namespace}")
         if use_private_registry and full_server:
-            # CNPG template: printf "%s/%s@%s" imagePullPrefix operatorImageName digest
-            # load_images.py pushes ibm-pg-operator to <full_server>/ibm-pg-operator, so
-            # set imagePullPrefix = full_server and operatorImageName = leaf name only.
+            # CNPG templates build image references as:
+            #   operator: <imagePullPrefix>/<operatorImageName>@<digest>
+            #   operands: <imagePullPrefix>[/<operandImageRepository>]/ibm-pg-NN:<tag>@<digest>
+            # Flattened: load_images.py pushes everything to <full_server>/<leaf-name>
+            #   (ibm-pg-operator, ibm-pg-16/17/18), so use the leaf name for the operator and
+            #   an empty operandImageRepository so no extra path segment is inserted.
+            # Keep path: images keep their source paths under <full_server>
+            #   (cpopen/ibm-pg-operator, cpopen/ibm-pg/ibm-pg-NN), set explicitly rather than
+            #   relying on the chart defaults.
             custom_values["global"]["imagePullPrefix"] = full_server
-            custom_values["ibmPgOperator"] = {"operatorImageName": "ibm-pg-operator"}
-            state["logger"].info(f"Overriding CNPG image pull prefix for private registry: {full_server}")
+            if flatten_path:
+                custom_values["ibmPgOperator"] = {
+                    "operatorImageName": "ibm-pg-operator",
+                    "operandImageRepository": "",
+                }
+            else:
+                custom_values["ibmPgOperator"] = {
+                    "operatorImageName": "cpopen/ibm-pg-operator",
+                    "operandImageRepository": "cpopen/ibm-pg",
+                }
+            state["logger"].info(
+                f"Overriding CNPG image pull prefix for private registry: {full_server} "
+                f"({'flatten' if flatten_path else 'keep path'})")
         elif state.get("dev", False):
             custom_values["global"]["imagePullPrefix"] = "preprod.icr.io"
             state["logger"].info("Dev mode enabled - using preprod registry for CNPG: preprod.icr.io/cpopen")
@@ -2247,46 +2438,19 @@ def deploy_with_helm(namespace: str, operators: List[str], chart_source: str, ve
                         secret_exists = False
                 
                 if not secret_exists:
-                    # Determine which registry credentials to use
-                    if hasattr(state["setup"], 'private_registry_valid') and state["setup"].private_registry_valid:
-                        # Use private registry credentials
-                        state["logger"].info(f"Creating image pull secret for private registry: {state['setup'].private_registry_full_server}")
-                        data = {
-                            '.dockerconfigjson': base64.b64encode(
-                                bytes(
-                                    '{{"auths": {{"{}": {{"username": "{}", "password": "{}", "email": "example@example.com"}}}}}}'.format(
-                                        state["setup"].private_registry_full_server,
-                                        state["setup"].private_registry_username,
-                                        state["setup"].private_registry_password),
-                                    'utf-8'
-                                )
-                            ).decode('utf-8')
-                        }
+                    data = _build_image_pull_secret_data(state["setup"], state["logger"])
+                    if data is None:
+                        state["logger"].info("Entitlement key skipped (airgapped); not creating 'ibm-entitlement-key' secret")
                     else:
-                        # Use IBM Entitlement Registry credentials
-                        state["logger"].info('Creating image pull secret for IBM Entitlement Registry')
-                        registry = getattr(state["setup"], 'registry', 'cp.icr.io')
-                        entitlement_key = state["setup"].entitlement_key
-                        data = {
-                            '.dockerconfigjson': base64.b64encode(
-                                bytes(
-                                    '{{"auths": {{"{}": {{"username": "{}", "password": "{}", "email": "example@example.com"}}}}}}'.format(
-                                        registry, "cp", entitlement_key),
-                                    'utf-8'
-                                )
-                            ).decode('utf-8')
-                        }
-                    
-                    # Create Docker registry secret object
-                    secret = client.V1Secret(
-                        api_version="v1",
-                        data=data,
-                        kind="Secret",
-                        metadata=client.V1ObjectMeta(name="ibm-entitlement-key"),
-                        type="kubernetes.io/dockerconfigjson"
-                    )
-                    core_v1.create_namespaced_secret(namespace=namespace, body=secret)
-                    state["logger"].info("Secret 'ibm-entitlement-key' created successfully")
+                        secret = client.V1Secret(
+                            api_version="v1",
+                            data=data,
+                            kind="Secret",
+                            metadata=client.V1ObjectMeta(name="ibm-entitlement-key"),
+                            type="kubernetes.io/dockerconfigjson"
+                        )
+                        core_v1.create_namespaced_secret(namespace=namespace, body=secret)
+                        state["logger"].info("Secret 'ibm-entitlement-key' created successfully")
                 
                 tracker.update_cluster_setup(
                     task_name="Image pull secret ready",
@@ -3294,6 +3458,8 @@ def deploy() -> None:
         
         # Store airgap config in state for use in Phase 1 secret creation
         state["airgap_config"] = airgap_config
+        _resolve_airgap_settings(state, silent=False)
+        _generate_mirror_idms(state)
         
         # ============================================================
         # CHECK FOR EXISTING IBM LICENSING OLM INSTALLATION
@@ -3445,14 +3611,22 @@ def deploy() -> None:
                 'path': getattr(_setup, '_private_registry_path', ''),
                 'validated': getattr(_setup, '_private_registry_valid', False),
             }
+        _is_mirror_config = getattr(_setup, '_mirror_config', False) is True
         state["airgap_config"] = {
-            'is_airgapped': _is_private_registry,
-            'use_mirror_config': False,
+            'is_airgapped': _is_private_registry or _is_mirror_config,
+            'use_mirror_config': _is_mirror_config,
             'use_private_registry': _is_private_registry,
-            'enable_software_central': (not _is_private_registry) and bool(_entitlement_key) and _entitlement_key_valid,
+            'enable_software_central': (not _is_private_registry) and (not _is_mirror_config)
+                                       and bool(_entitlement_key) and _entitlement_key_valid,
             'entitlement_key': _entitlement_key,
             'private_registry_details': _private_registry_details,
+            # None = not set in the silent config; _resolve_airgap_settings then uses keep path.
+            'flatten_path': getattr(_setup, '_private_registry_flatten_path', None)
+                            if isinstance(getattr(_setup, '_private_registry_flatten_path', None), bool) else None,
+            'mirror_registry': getattr(_setup, '_mirror_registry', '') if _is_mirror_config else '',
         }
+        _resolve_airgap_settings(state, silent=True)
+        _generate_mirror_idms(state, silent=True)
         state["logger"].info(f"Silent mode airgap config: {state['airgap_config']}")
 
         # ============================================================

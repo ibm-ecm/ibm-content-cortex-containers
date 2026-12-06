@@ -87,6 +87,8 @@ from typing import Dict, List, Optional, Tuple
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import LiteralScalarString, SingleQuotedScalarString
 
+from .private_registry import RegistryConfig, apply_pooler_registry, apply_redis_registry
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -191,8 +193,11 @@ class GenerateCNPGRedis:
         logger: Optional[Logger] = None,
         output_folder: Optional[str] = None,
         block_storage_class: Optional[str] = None,
+        registry_config: Optional[RegistryConfig] = None,
     ):
         self._logger = logger
+        # Private registry (airgap) settings; None keeps the default image locations.
+        self._registry_config = registry_config
         self._mg_props = mg_properties
         self._wdu_props = wdu_properties
         self._deployment_properties = deployment_properties
@@ -205,7 +210,7 @@ class GenerateCNPGRedis:
             or "<Required>"
         )
 
-        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.1")
+        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
 
         # Track generated files for summary display
         self._generated_files: List[Tuple[str, Path, int]] = []
@@ -405,6 +410,11 @@ class GenerateCNPGRedis:
             cr["metadata"]["namespace"] = self._namespace
             cr["spec"]["cluster"]["name"] = CNPG_CLUSTER_NAME_WDU
 
+            # The Pooler image is not driven by any operator registry setting
+            if self._registry_config:
+                self._log_info("Applying private registry %s (%s) to the Pooler CR" % self._registry_config.summary())
+                apply_pooler_registry(cr["spec"], self._registry_config, logger=self._logger)
+
             with open(self._cnpg_wdu_pooler_cr_path, "w") as f:
                 self._yaml.dump(cr, f)
 
@@ -450,6 +460,10 @@ class GenerateCNPGRedis:
             spec["size"] = REDIS_DEFAULT_REPLICAS
             spec["file_storage_class"] = SingleQuotedScalarString(self._block_storage_class)
             spec["block_storage_class"] = SingleQuotedScalarString(self._block_storage_class)
+
+            if self._registry_config:
+                self._log_info("Applying private registry %s (%s) to the Redis CR" % self._registry_config.summary())
+                apply_redis_registry(spec, self._registry_config)
 
             with open(self._redis_cr_path, "w") as f:
                 self._yaml.dump(cr, f)

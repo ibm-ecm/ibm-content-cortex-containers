@@ -9,6 +9,7 @@
 #
 ###############################################################################
 import copy
+import json
 import os.path
 import re
 import shutil
@@ -16,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 
 import yaml
+from kubernetes.client.exceptions import ApiException
+from packaging.version import InvalidVersion, Version
 from rich import print
 from rich.panel import Panel
 from rich.syntax import Syntax
@@ -31,6 +34,15 @@ from ..generate.generate_metrics import GenerateMetrics
 
 # Class to handle upgrade operator and deployment related functionalities
 class Upgrade:
+    # Operand CRs whose spec.version must follow the operator on upgrade.
+    # "key" matches the version.toml section name; "label" is the display name.
+    _OPERAND_CR_TYPES = (
+        {"key": "model-gateway", "label": "Model Gateway", "group": "modelgateway.cpd.ibm.com",
+         "version": "v1beta1", "plural": "modelgateway", "release_label": True},
+        {"key": "redis", "label": "Redis", "group": "redis.ibm.com",
+         "version": "v1", "plural": "rediscps", "release_label": False},
+    )
+
     def __init__(self, console, setup=None, logger=None, silent=False, required_files=None, selected_license=None):
         self._logger = logger
         self._console = console
@@ -78,6 +90,12 @@ class Upgrade:
         self._apps_v1_api = self._kube.apps_v1
         self._core_v1_api = self._kube.core_v1
         self._custom_api = self._kube.custom_api
+
+        # Model Gateway / Redis operand CRs (upgraded by patching spec.version)
+        self._target_operand_versions = {}
+        self._operand_patches = []
+        self._operand_updates_list = []
+        self._operand_crs = self._detect_operand_crs()
 
         self.required_file_paths = {}
         for file in required_files:
@@ -146,6 +164,58 @@ class Upgrade:
 
         self._updates_list = []
         self._ai_updates_list = []
+
+    def _detect_operand_crs(self) -> list:
+        """
+        List the Model Gateway and Redis CRs present in the namespace.
+
+        A missing CRD (404/405) simply means that operand is not installed.
+
+        Returns:
+            List of dicts: the _OPERAND_CR_TYPES entry plus "name" and "cr".
+        """
+        found = []
+        if not self._custom_api:
+            return found
+        for op_type in self._OPERAND_CR_TYPES:
+            try:
+                items = self._custom_api.list_namespaced_custom_object(
+                    group=op_type["group"], version=op_type["version"],
+                    namespace=self._namespace, plural=op_type["plural"],
+                ).get("items", [])
+            except ApiException as e:
+                if e.status not in (404, 405):
+                    self._logger.warning(
+                        f"Could not list {op_type['label']} CRs (status={e.status}): {e.reason}")
+                continue
+            except Exception as e:
+                self._logger.warning(f"Could not list {op_type['label']} CRs: {e}")
+                continue
+            for item in items:
+                found.append({**op_type, "name": item["metadata"]["name"], "cr": item})
+                self._logger.info(
+                    f"Found {op_type['label']} CR '{item['metadata']['name']}' in '{self._namespace}'.")
+        return found
+
+    @property
+    def operand_crs_present(self) -> bool:
+        return bool(self._operand_crs)
+
+    @property
+    def operand_crs(self) -> list:
+        return self._operand_crs
+
+    @property
+    def operand_updates_list(self) -> list:
+        return self._operand_updates_list
+
+    @property
+    def target_operand_versions(self) -> dict:
+        return self._target_operand_versions
+
+    @target_operand_versions.setter
+    def target_operand_versions(self, value: dict):
+        self._target_operand_versions = value or {}
 
     @property
     def download_location(self):
@@ -1057,6 +1127,77 @@ class Upgrade:
         # ── AI Services CR: fetch, save deployed copy, generate updated copy ─
         self._prepare_ai_services_upgrade_cr(upgrade_version)
 
+        # ── Model Gateway / Redis CRs: save deployed copy, plan version patch ─
+        self._prepare_operand_cr_upgrades(upgrade_version)
+
+    @staticmethod
+    def _is_newer_version(target: str, current: str) -> bool:
+        """Return True if *target* is a newer version than *current* (PEP 440)."""
+        try:
+            return Version(target) > Version(current)
+        except InvalidVersion:
+            return target != current
+
+    @staticmethod
+    def _clean_operand_cr(cr: dict) -> dict:
+        """Return a copy of *cr* without server-populated fields, for saving to disk."""
+        cleaned = copy.deepcopy(cr)
+        cleaned.pop("status", None)
+        for field in ("creationTimestamp", "generation", "resourceVersion", "uid", "managedFields"):
+            cleaned.get("metadata", {}).pop(field, None)
+        cleaned.get("metadata", {}).get("annotations", {}).pop(
+            "kubectl.kubernetes.io/last-applied-configuration", None)
+        return cleaned
+
+    def _prepare_operand_cr_upgrades(self, upgrade_version: str):
+        """
+        Plan the version bump for each deployed Model Gateway / Redis CR.
+
+        Only spec.version (and the Model Gateway ``release`` label) change; the
+        rest of the customer's CR is left untouched. The deployed CR and the CR
+        as it will look after the bump are saved under CCxUpgrade/<ns>/CustomResources/.
+        The plan is applied later by apply_upgraded_cr().
+
+        Args:
+            upgrade_version: Target version string with dots removed (e.g. "2612").
+        """
+        self._operand_patches = []
+        self._operand_updates_list = []
+
+        for op in self._operand_crs:
+            label, name, current_cr = op["label"], op["name"], op["cr"]
+            target = self._target_operand_versions.get(op["key"])
+            current = str(current_cr.get("spec", {}).get("version", ""))
+
+            if not target:
+                self._logger.warning(f"No target version for {label} in version.toml — skipping '{name}'")
+                continue
+            if not current:
+                self._logger.warning(f"{label} CR '{name}' has no spec.version — skipping")
+                continue
+            if not self._is_newer_version(target, current):
+                self._logger.info(f"{label} CR '{name}' is at {current} (target {target}) — no update needed")
+                continue
+
+            body = {"spec": {"version": target}}
+            updated_cr = self._clean_operand_cr(current_cr)
+            updated_cr["spec"]["version"] = target
+            changes = [f"spec.version {current} → {target}"]
+            if op["release_label"] and "release" in current_cr.get("metadata", {}).get("labels", {}):
+                body["metadata"] = {"labels": {"release": target}}
+                updated_cr["metadata"]["labels"]["release"] = target
+                changes.append("release label")
+
+            file_stem = f"{op['key'].replace('-', '_')}_{name}"
+            write_yaml_to_file(self._clean_operand_cr(current_cr), os.path.join(
+                self._cr_template_save_location, f"{file_stem}_deployed_cr.yaml"))
+            write_yaml_to_file(updated_cr, os.path.join(
+                self._cr_template_save_location, f"{file_stem}_{upgrade_version}_cr.yaml"))
+
+            self._operand_patches.append({**op, "body": body, "current": current, "target": target})
+            self._operand_updates_list.append(f"{label} '{name}': {', '.join(changes)}")
+            self._logger.info(f"Planned {label} CR '{name}' update: {changes}")
+
     @staticmethod
     def _deep_merge(base: dict, overlay: dict) -> dict:
         """Recursively merge *overlay* into *base*, returning a new dict.
@@ -1340,6 +1481,7 @@ class Upgrade:
         _has_content_cr  = bool(self._updated_cr_template_save_location)
         _has_ai_services = bool(self._updated_ai_cr_template_save_location and
                                 os.path.exists(self._updated_ai_cr_template_save_location))
+        _has_operands    = bool(self._operand_patches)
 
         # Collect metrics files now so the row can be pre-populated as Skipped/Pending
         _metrics_files = []  # list of (rel_display_name, abs_path)
@@ -1363,6 +1505,10 @@ class Upgrade:
             "Applying CCXAIServices CR": {
                 "status": "⏳ Pending" if _has_ai_services else "⏳ Skipped",
                 "details": "" if _has_ai_services else "No AI Services CR in this deployment",
+            },
+            "Applying MG / Redis CRs": {
+                "status": "⏳ Pending" if _has_operands else "⏳ Skipped",
+                "details": "" if _has_operands else "No MG / Redis CR needs a version update",
             },
             "Applying Metrics": {
                 "status": "⏳ Pending" if _has_metrics else "⏳ Skipped",
@@ -1405,6 +1551,7 @@ class Upgrade:
             return table
 
         ai_cr_failed = False  # non-fatal; tracked to show warning after live block
+        failed_operand_patches = []  # non-fatal; shown with manual kubectl commands
 
         with Live(create_status_table(), console=self._console, refresh_per_second=4) as live:
             # ── Phase 1: Apply FNCMCluster CR (fatal on failure) ─────────────
@@ -1481,6 +1628,38 @@ class Upgrade:
 
                     self._logger.error(f"Failed to apply CCXAIServices CR: {e}")
 
+            # ── Phase 2b: Patch Model Gateway / Redis CR versions (non-fatal) ─
+            if _has_operands:
+                _row = "Applying MG / Redis CRs"
+                with status_lock:
+                    application_status[_row]["status"] = "🔄 Applying..."
+                    application_status[_row]["details"] = \
+                        f"Updating {len(self._operand_patches)} CR version(s)"
+                    live.update(create_status_table())
+
+                for _p in self._operand_patches:
+                    try:
+                        self._custom_api.patch_namespaced_custom_object(
+                            group=_p["group"], version=_p["version"], namespace=self._namespace,
+                            plural=_p["plural"], name=_p["name"], body=_p["body"],
+                        )
+                        self._logger.info(
+                            f"Patched {_p['label']} CR '{_p['name']}': {_p['current']} -> {_p['target']}")
+                    except Exception as _e:
+                        failed_operand_patches.append(_p)
+                        self._logger.error(f"Failed to patch {_p['label']} CR '{_p['name']}': {_e}")
+
+                with status_lock:
+                    _done = len(self._operand_patches) - len(failed_operand_patches)
+                    if not failed_operand_patches:
+                        application_status[_row]["status"] = "✓ Complete"
+                        application_status[_row]["details"] = f"{_done} CR version(s) updated"
+                    else:
+                        application_status[_row]["status"] = "✗ Error"
+                        application_status[_row]["details"] = \
+                            f"{_done} updated, {len(failed_operand_patches)} failed"
+                    live.update(create_status_table())
+
             # ── Phase 3: Apply metrics ────────────────────────────────────────
             if _has_metrics:
                 with status_lock:
@@ -1527,6 +1706,20 @@ class Upgrade:
                        style="bold yellow"))
         elif not _has_content_cr and _has_ai_services and not ai_cr_failed:
             print(Text("Upgraded CCXAIServices CR applied successfully", style="bold green"))
+
+        if failed_operand_patches:
+            _cmds = "\n".join(
+                f"  [cyan]kubectl patch {_p['plural']}.{_p['group']} {_p['name']} -n {self._namespace} "
+                f"--type merge -p '{json.dumps(_p['body'])}'[/cyan]"
+                for _p in failed_operand_patches)
+            print()
+            print(Panel(
+                f"[bold yellow]⚠ Some Model Gateway / Redis CR versions were not updated.[/bold yellow]\n\n"
+                f"These instances keep running the previous release. Apply the update manually:\n\n{_cmds}",
+                title="[bold yellow]Manual Patch Required — MG / Redis[/bold yellow]",
+                border_style="yellow",
+                padding=(1, 2),
+            ))
 
         if ai_cr_failed:
             print()

@@ -7,6 +7,18 @@
       "Default: false"
     ]
   },
+  "FS_GROUP_ID": {
+    "value": "<Required>",
+    "comment": [
+      "CNCF (non-OCP) platforms only: the filesystem group ID (fsGroup) applied to all WDU pods.",
+      "This is required on CNCF/RKE/vanilla Kubernetes because no SCC injects an fsGroup automatically.",
+      "Set this to a GID that is appropriate for your storage backend.",
+      "  • For most clusters any non-zero GID (e.g. 1001) is sufficient.",
+      "  • For NFS-backed PVCs the GID must match the owning group on the NFS server.",
+      "Do NOT set this on OCP or ROKS — the SCC handles fsGroup automatically.",
+      "Example: 1001"
+    ]
+  },
   "wxai": {
     "WXAI_API_KEY": {
       "value": "<Required>",

@@ -35,6 +35,7 @@ from rich.text import Text
 from typing_extensions import Annotated
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
+from packaging.version import Version, InvalidVersion
 
 from helper_scripts.gather import gather as g
 from helper_scripts.gather import silent_gather as sg
@@ -89,6 +90,17 @@ def setup_logger(file_log_level):
     logger.addHandler(file_handler)
 
     return logger
+
+
+NETWORK_POLICY_MIN_RELEASE = Version("5.7.0")
+
+
+def is_network_policy_supported(release) -> bool:
+    """Return True if the operator release is 5.7.0 or later (build metadata after '+' is ignored)."""
+    try:
+        return Version(str(release).split("+")[0].strip()) >= NETWORK_POLICY_MIN_RELEASE
+    except InvalidVersion:
+        return False
 
 
 def version_callback(value: bool):
@@ -233,6 +245,7 @@ def tar_mustgather_folder(mustgather_folder, progress, namespace):
 
 @app.callback(invoke_without_command=True)
 def main(
+        ctx: typer.Context,
         version: Annotated[bool, typer.Option(
             "--version", help="Show version and exit.",
             callback=version_callback, is_eager=True)] = None,
@@ -263,7 +276,11 @@ def main(
 
     if dryrun:
         state["dryrun"] = True
-    
+
+    # A subcommand (e.g. networkpolicy) has its own workflow; skip the Gather All flow
+    if ctx.invoked_subcommand is not None:
+        return
+
     # Now display the mode/version with flags properly set
     display_mode_version("Gather All",
                          "IBM Content Cortex MustGather for Container Deployment")
@@ -1548,11 +1565,14 @@ def networkpolicy(apply: bool = typer.Option(False, help="Apply all generated ne
     operator_deployment = "ibm-content-operator"
     namespace = setup.namespace
     operator_details = kube.get_operator_details(namespace, operator_deployment)
-    if operator_details['release'] not in ['5.7.0']:
+    # AI Services operator also generates its own templates (under templates/ai-services)
+    ai_services_operator_details = kube.get_operator_details(namespace, "ibm-ccx-ai-services-operator")
+    operators_with_templates = [d for d in (operator_details, ai_services_operator_details) if d and d.get("pods")]
+    if not is_network_policy_supported(operator_details['release']):
         print(Text(f"Current operator release is {operator_details['release']}\n"
                 f"Only operators from 5.7.0 and later releases will generate network policy templates", style="red"))
         raise typer.Exit()
-    np_folder = os.path.join(os.getcwd(), "FNCMNetworkPolicies", namespace)
+    np_folder = os.path.join(os.getcwd(), "CCXNetworkPolicies", namespace)
     must_gather = mg.MustGather(console, namespace, state["logger"], np_folder, deployment_details, operator_details, kube)
     if apply:
         if os.path.exists(np_folder):
@@ -1574,7 +1594,8 @@ def networkpolicy(apply: bool = typer.Option(False, help="Apply all generated ne
                 if operator_details:
                     task1 = progress.add_task("[cyan]Collect Network Policies", total=None)
                     state["logger"].info(f"Collecting network policies")
-                    must_gather.collect_network_policy_templates(progress, operator_details) 
+                    for details in operators_with_templates:
+                        must_gather.collect_network_policy_templates(progress, details)
                     progress.update(task1, total=1, completed=1)
                 else:
                     print(Panel.fit(Text("IBM Content Cortex Operator not found in namespace."),style="bold red"))
@@ -1589,29 +1610,12 @@ def networkpolicy(apply: bool = typer.Option(False, help="Apply all generated ne
             must_gather.auto_apply_networkpolicy()
         raise typer.Exit()
 
-    else:        
-        setup = g.GatherOptions(state["logger"], console, script_type="must_gather")
-        setup.collect_namespace()
-        kube = k.KubernetesUtilities(state["logger"])
-
-        deployment_details = {}
-
-        # Collect Operator details
-        operator_deployment = "ibm-content-operator"
-        namespace = setup.namespace
-        operator_details = kube.get_operator_details(namespace, operator_deployment)
-        if operator_details['release'] not in ['5.7.0']:
-            print(Text(f"Current operator release is {operator_details['release']}\n"
-                    f"Only operators from 5.7.0 and later releases will generate network policy templates", style="red"))
-            raise typer.Exit()
-        np_folder = os.path.join(os.getcwd(), "FNCMNetworkPolicies", namespace)
-
-        must_gather = mg.MustGather(console, namespace, state["logger"], np_folder, deployment_details,operator_details, kube)
+    else:
         if os.path.exists(np_folder):
             namespace_no_spaces = re.sub(r"\s+", "", namespace)
             now = datetime.now()
             dt_string = now.strftime("%Y-%m-%d_%H-%M")
-            tar_file_name = os.getcwd() + "/backups/" + "FNCMNetworkPolicies" + "_"  + namespace_no_spaces + "_" + dt_string + ".tar.gz"
+            tar_file_name = os.getcwd() + "/backups/" + "CCXNetworkPolicies" + "_"  + namespace_no_spaces + "_" + dt_string + ".tar.gz"
             if not os.path.exists(os.path.join(os.getcwd(), "backups")):
                 os.mkdir(os.path.join(os.getcwd(), "backups"))
             try:
@@ -1639,7 +1643,8 @@ def networkpolicy(apply: bool = typer.Option(False, help="Apply all generated ne
                     console=console) as progress:
 
             task1 = progress.add_task("[cyan]Collect Network Policies", total=None)
-            must_gather.collect_network_policy_templates(progress,operator_details)
+            for details in operators_with_templates:
+                must_gather.collect_network_policy_templates(progress, details)
             progress.update(task1, total=1, completed=1)
 
 

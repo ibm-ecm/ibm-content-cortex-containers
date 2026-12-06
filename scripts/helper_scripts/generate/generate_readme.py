@@ -40,6 +40,8 @@ class GenerateReadme:
         db_properties: dict = None,
         model_gateway_properties: dict = None,
         wdu_properties: dict = None,
+        wdu_live_root_ca_secret: Optional[str] = None,
+        mg_live_root_ca_secret: Optional[str] = None,
         logger: Optional[Logger] = None
     ):
         """
@@ -51,6 +53,11 @@ class GenerateReadme:
             db_properties: Dictionary containing database configuration
             model_gateway_properties: Dictionary containing Model Gateway configuration
             wdu_properties: Dictionary containing WDU configuration
+            wdu_live_root_ca_secret: When set, overrides the standalone root_ca_secret
+                value in the WDU README with the live-detected value from the cluster.
+                This reflects the non-WDU → WDU integration scenario.
+            mg_live_root_ca_secret: When set, overrides the MG root_ca_secret in the
+                root readme with the live-detected value (non-MG → MG scenario).
             logger: Optional logger instance for logging operations
         """
         self._logger = logger
@@ -59,7 +66,11 @@ class GenerateReadme:
         self._db_properties = db_properties or {}
         self._mg_properties = model_gateway_properties or {}
         self._wdu_properties = wdu_properties or {}
-        
+        # Live-detected root CA from a running FNCMCluster CR (non-WDU → WDU scenario).
+        # When set, it overrides the static topology inference in generate_wdu_readme().
+        self._wdu_live_root_ca_secret = wdu_live_root_ca_secret
+        self._mg_live_root_ca_secret = mg_live_root_ca_secret
+
         # Set up paths
         self._base_dir = Path.cwd()
         self._generated_folder = self._base_dir / "generatedFiles" / self._namespace
@@ -237,12 +248,15 @@ class GenerateReadme:
                 ]
             if use_mg_cnpg:
                 _table_rows.append(
-                    "| `ibm_pg_cluster_mg_cr.yaml` | CNPG PostgreSQL cluster CR (Model Gateway) |"
+                    "| `ibm_pg_cluster_mg_cr.yaml` | CNPG PostgreSQL cluster CR (Model Gateway). "
+                    "Review the CR and make any adjustment if necessary. |"
                 )
             if use_wdu_cnpg_pooler:
                 _table_rows += [
-                    "| `ibm_pg_cluster_wdu_cr.yaml` | CNPG PostgreSQL cluster CR (WDU) |",
-                    "| `ibm_pg_pooler_wdu_cr.yaml` | PgBouncer connection pooler CR (WDU) |",
+                    "| `ibm_pg_cluster_wdu_cr.yaml` | CNPG PostgreSQL cluster CR (WDU). "
+                    "Review the CR and make any adjustment if necessary. |",
+                    "| `ibm_pg_pooler_wdu_cr.yaml` | PgBouncer connection pooler CR (WDU). "
+                    "Review the CR and make any adjustment if necessary. |",
                 ]
             lines += ["## Files in this folder", "", "| File | Purpose |", "| --- | --- |"]
             lines += _table_rows
@@ -896,7 +910,10 @@ kubectl rollout restart deployment/<deployment-name> -n {self._namespace}
             return True
 
         files = self._get_file_list(folder_path, "*.yaml")
-        if not files:
+        # Trusted-cert Secrets are written to ssl/trusted-certs/ (not matched by the glob above).
+        trusted_files = self._get_file_list(folder_path / "trusted-certs", "*.yaml") \
+            if (folder_path / "trusted-certs").is_dir() else []
+        if not files and not trusted_files:
             return True
 
         content = f"""# SSL Certificate Secrets
@@ -937,8 +954,11 @@ This folder contains SSL/TLS certificate secrets for secure communication.
             elif "wdu-db-transaction-ssl-secret" in file:
                 content += f"- **{file}**: WDU external PostgreSQL — transaction-pooler TLS certificates (ca.crt, tls.crt, tls.key)\n"
 
+        for file in trusted_files:
+            content += f"- **trusted-certs/{file}**: Trusted CA certificate\n"
+
         # Only add SSL parameters if there are SSL secrets
-        if files:
+        if files or trusted_files:
             content += f"""
 ## SSL Certificate Parameters
 """
@@ -949,7 +969,7 @@ This folder contains SSL/TLS certificate secrets for secure communication.
             has_graphql_ssl = any('graphql-ssl' in f for f in files)
             has_idp_ssl = any('idp-ssl' in f for f in files)
             has_idp_public_key = any('idp-public-key' in f for f in files)
-            has_trusted_cert = any('trusted-cert' in f for f in files)
+            has_trusted_cert = bool(trusted_files)
             has_wdu_pg_ssl = any('wdu-db-session-ssl-secret' in f or 'wdu-db-transaction-ssl-secret' in f for f in files)
 
             # Database SSL secrets (Content Operator)
@@ -992,8 +1012,10 @@ This folder contains SSL/TLS certificate secrets for secure communication.
             # Trusted certs
             if has_trusted_cert:
                 content += """
-### Trusted Certificate Secrets (trusted-cert-*)
+### Trusted Certificate Secrets (trusted-certs/trusted-cert-*)
 - **tls.crt**: Base64-encoded trusted CA certificate (PEM format)
+- Referenced by `shared_configuration.trusted_certificate_list` in the Content and AI Services CRs
+  and by `tls_ca_secrets` in the Model Gateway CR. Apply these Secrets before the CRs.
 """
 
             # WDU external PostgreSQL SSL secrets
@@ -1249,7 +1271,7 @@ All values are stored as strings in the ConfigMap's `data` section.
 
 #### GraphQL Integration
 - **graphql_url**: GraphQL API endpoint URL (includes /content-services-graphql/graphql path)
-- **graphql_cert_secret**: Name of secret containing GraphQL SSL certificate (e.g., 'ibm-graphql-ssl-secret')
+- **graphql_cert_secret**: Name of secret containing GraphQL SSL certificate (e.g., 'ibm-graphql-ssl-secret'). Omitted when GRAPHQL_ENDPOINT uses http:// (non-SSL)
 - **object_stores**: Object Store symbolic name (e.g., 'OS1')
 - **auth_mode**: Authentication mode ('dual', 'oidc', or 'basic')
 - **cors_allowed_origins**: CORS allowed origins (Navigator external URL)
@@ -1311,9 +1333,22 @@ All values are stored as strings in the ConfigMap's `data` section.
         ns = self._namespace
         pg_source = "IBM-managed CNPG cluster (ccx-wdu-pg)" if use_cnpg else "external PostgreSQL"
 
-        # Reflect the same topology logic used in GenerateWDU.generate_cr()
+        # Reflect the same topology logic used in GenerateWDU.generate_cr().
+        # Priority order mirrors generate_wdu.py:
+        #   1. live_root_ca_secret — from live FNCMCluster detection (non-WDU → WDU scenario)
+        #   2. CPE/BAN/etc in deployment_properties — Content co-deployed in this run
+        #   3. Default Standalone
         content_deployed = any([self._cpe_deployed, self._ban_deployed, self._graphql_deployed, self._cmis_deployed])
-        if content_deployed:
+        if self._wdu_live_root_ca_secret:
+            deployment_mode = "WDU integrated with existing Content (live-detected)"
+            root_ca_secret = self._wdu_live_root_ca_secret
+            deployment_context = "FNCM"
+            ca_note = (
+                f"WDU is integrated with an existing Content Cortex instance. "
+                f"The root CA secret `{self._wdu_live_root_ca_secret}` was read from the "
+                f"live FNCMCluster CR in this namespace and applied automatically."
+            )
+        elif content_deployed:
             deployment_mode = "Content + WDU (co-deployed)"
             root_ca_secret = "content-root-ca"
             deployment_context = "FNCM"
@@ -1327,7 +1362,14 @@ All values are stored as strings in the ConfigMap's `data` section.
             deployment_context = "Standalone"
             ca_note = (
                 "WDU uses its own CA (`wdu-root-ca`). "
-                "No Content operator is required in this namespace."
+                "**If Content (CPE) is already deployed in this namespace** you must "
+                "manually change `root_ca_secret` to `content-root-ca` and "
+                "`sc_deployment_context` to `FNCM` in `ibm_wdu_cr_production.yaml` "
+                "before applying it — otherwise CPE will reject the WDU server certificate "
+                "(PKIX path building failed). "
+                "See the [KC doc](https://www.ibm.com/docs/en/content-cortex/26.0.1?"
+                "topic=tasks-adding-content-cortex-enhanced-extraction-existing-deployment) "
+                "for the full procedure."
             )
 
         content = f"""# Enhanced Extraction (WDU) — Generated Artifacts
@@ -1515,6 +1557,8 @@ kubectl get pods -n $NS | grep wdu
             return False
 
         cr_files = self._get_file_list(folder_path, "*_cr_*.yaml")
+        # IBM PG cluster/pooler CRs live in infrastructure/ and are named *_cr.yaml
+        cr_files += self._get_file_list(folder_path / "infrastructure", "ibm_pg_*_cr.yaml")
         
         content = f"""# IBM Content Cortex Generated Artifacts
 
@@ -1535,8 +1579,10 @@ This folder contains all generated Kubernetes artifacts for deploying IBM Conten
 ├── ibm_ai_services_cr_production.yaml # AI Services CR (if configured)
 ├── ibm_model_gateway_cr_production.yaml # Model Gateway CR (if configured)
 ├── ibm_wdu_cr_production.yaml         # Enhanced Extraction (WDU) CR (if configured)
-├── ibm_pg_cluster_mg_cr.yaml          # CNPG PostgreSQL Cluster for Model Gateway (if configured)
-├── ibm_pg_cluster_wdu_cr.yaml         # CNPG PostgreSQL Cluster for WDU (if configured)
+├── Infrastructure
+│   ├── ibm_pg_cluster_mg_cr.yaml          # CNPG PostgreSQL Cluster for Model Gateway (if configured). Review the CR and make any adjustment if necessary.
+│   ├── ibm_pg_cluster_wdu_cr.yaml         # CNPG PostgreSQL Cluster for WDU (if configured). Review the CR and make any adjustment if necessary.
+│   ├── ibm_pg_pooler_wdu_cr.yaml          # CNPG PgBouncer Pooler for WDU (if configured). Review the CR and make any adjustment if necessary.
 ├── database/                          # SQL scripts
 │   ├── README.md
 │   └── *.sql
@@ -1778,7 +1824,12 @@ kubectl get events -n {self._namespace} --sort-by='.lastTimestamp'
             elif "ai_services_cr" in file:
                 content += f"- **{file}**: CCXAIServices Custom Resource for AI Services\n"
             elif "model_gateway_cr" in file:
-                mg_ca = "content-root-ca" if self._cpe_deployed else "ibm-model-gateway-root-ca"
+                if self._mg_live_root_ca_secret:
+                    mg_ca = self._mg_live_root_ca_secret
+                elif self._cpe_deployed:
+                    mg_ca = "content-root-ca"
+                else:
+                    mg_ca = "ibm-model-gateway-root-ca"
                 content += (
                     f"- **{file}**: ModelGateway Custom Resource for Model Gateway "
                     f"— `root_ca_secret: {mg_ca}`\n"
@@ -1794,6 +1845,8 @@ kubectl get events -n {self._namespace} --sort-by='.lastTimestamp'
                 content += f"- **{file}**: CNPG Cluster Custom Resource for Model Gateway PostgreSQL\n"
             elif "ibm_pg_cluster_wdu_cr" in file:
                 content += f"- **{file}**: CNPG Cluster Custom Resource for Enhanced Extraction (WDU) PostgreSQL\n"
+            elif "ibm_pg_pooler_wdu_cr" in file:
+                content += f"- **{file}**: CNPG PgBouncer Pooler Custom Resource for Enhanced Extraction (WDU) PostgreSQL\n"
         content += """
 ## Troubleshooting
 

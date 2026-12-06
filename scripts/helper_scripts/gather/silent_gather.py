@@ -13,6 +13,7 @@ import os
 from urllib.parse import urlparse
 
 import toml
+from pydantic import TypeAdapter
 
 from ..gather.gather import GatherOptions
 from ..utilities.prerequisites_utilites import gather_var
@@ -202,7 +203,9 @@ class SilentGatherOptions(GatherOptions):
                 f"ERROR with LICENSE in silent mode configuration {self._envfile_path} file - Field Cannot be Empty")
             self.error_check()
 
-        self._apply_cr = self._envfile.get("APPLY_CR", True)
+        # APPLY_CR = false: generate and save the CRs but leave applying them to the user.
+        # Parsed with the same rules as the pydantic validator (accepts false/"no"/"0"/"off").
+        self._apply_cr = TypeAdapter(bool).validate_python(self._envfile.get("APPLY_CR", True))
 
     # Function to parse private registry info from silent install file
     def silent_parse_private_registry_info(self):
@@ -253,6 +256,15 @@ class SilentGatherOptions(GatherOptions):
             self._private_registry_full_server = base_registry
         
         self._logger.info(f"Private registry server (for Docker/Skopeo): {self._private_registry_full_server}")
+
+        # Optional. None means "not set": load_images.py and deploy_operator.py then default to keep path.
+        # Config validation accepts quoted booleans ("false", "no", "0"), so normalise here;
+        # otherwise a string value would be silently ignored downstream.
+        _flatten = self._envfile.get("PRIVATE_REGISTRY_FLATTEN_PATH")
+        if isinstance(_flatten, str):
+            _flatten = {"true": True, "yes": True, "on": True, "1": True,
+                        "false": False, "no": False, "off": False, "0": False}.get(_flatten.strip().lower())
+        self._private_registry_flatten_path = _flatten
 
         self._private_registry_username = self._envfile.get("PRIVATE_REGISTRY_USERNAME")
         self._private_registry_password = self._envfile.get("PRIVATE_REGISTRY_PASSWORD")
@@ -305,6 +317,14 @@ class SilentGatherOptions(GatherOptions):
         self._entitlement_key = self._envfile.get("ENTITLEMENT_KEY")
         private_registry = self._envfile.get("PRIVATE_REGISTRY", False)
         self._private_registry = private_registry
+        # Mirror configuration: airgapped, the cluster redirects pulls through an
+        # ImageDigestMirrorSet.
+        self._mirror_config = bool(self._envfile.get("MIRROR_CONFIG", False)) and not private_registry
+        self._mirror_registry = ""
+        if self._mirror_config:
+            # The registry the images are mirrored to; mirror always keeps the image path.
+            self._mirror_registry = (self._envfile.get("PRIVATE_REGISTRY_URL") or "").strip()
+            self._private_registry_flatten_path = False
 
         if private_registry:
             self.silent_parse_private_registry_info()
@@ -313,14 +333,16 @@ class SilentGatherOptions(GatherOptions):
                 self.error_check()
             else:
                 self.collect_verify_private_registry()
+            self._logger.info("Silent mode: airgapped deployment - entitlement key skipped")
+        elif self._mirror_config:
+            self._logger.info("Silent mode: airgapped deployment (MIRROR_CONFIG) - entitlement key skipped")
         else:
             if self._entitlement_key == "" or self._entitlement_key is None:
                 self._error_list.append(
-                    f"ERROR with ENTITLEMENT KEY in silent mode configuration {self._envfile_path} file -  Field Cannot be Empty if a private registry is not used")
+                    f"ERROR with ENTITLEMENT KEY in silent mode configuration {self._envfile_path} file - Field Cannot be Empty if a private registry is not used")
                 self.error_check()
-            else:
-                if validate:
-                    self.collect_verify_entitlement_key()
+            elif validate:
+                self.collect_verify_entitlement_key()
         self.silent_namespace()
 
         # Parse multi-operator configuration with defaults

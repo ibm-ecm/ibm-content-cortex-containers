@@ -441,6 +441,7 @@ Key capabilities include:
 - Private registry URL normalization for Docker and Skopeo compatibility
 - Failure logging and live progress display for image copy operations
 - Generated manifest written to ``scripts/imageDetails/``
+- ``imageDetails.toml`` only lists the images; ``load_images.py`` does not record the registry or image layout. ``deploy_operator.py`` asks for them (or reads them from the silent config)
 
 Image descriptor files expected in ``descriptors/``:
 
@@ -610,6 +611,7 @@ Additional generated output may include:
 - Upgrade artifacts and CR backups under `scripts/CCxUpgrade/<namespace>/ <scripts/CCxUpgrade>`_
 - CR backups before deletion under `scripts/backups/ <scripts/backups>`_
 - Image detail manifest under ``scripts/imageDetails/``
+- Per-namespace airgap settings under ``scripts/airgapDetails/<namespace>/airgap_configuration.toml``
 - MustGather archive and extracted troubleshooting artifacts
 
 ---------------
@@ -619,11 +621,35 @@ Recommended Run Order
 For a new deployment, the typical workflow is:
 
 1. If using a private registry or air-gap environment, run `load_images.py <scripts/load_images.py>`_ to push images first.
-2. Deploy operators with `deploy_operator.py <scripts/deploy_operator.py>`_, including any required supporting operators such as License Service and Usage Metering.
+2. Deploy operators with `deploy_operator.py <scripts/deploy_operator.py>`_, including any required supporting operators such as License Service and Usage Metering. See `Air-gap settings`_ below.
 3. Run `prerequisites.py <scripts/prerequisites.py>`_ in ``gather``, ``generate``, and ``validate`` modes.
 4. Use `upgrade_deployment.py <scripts/upgrade_deployment.py>`_ for lifecycle upgrades after initial deployment.
 5. Use `clean_deployment.py <scripts/clean_deployment.py>`_ when removing deployments or operators.
 6. Use `must_gather.py <scripts/must_gather.py>`_ when troubleshooting or collecting support data.
+
+------------------
+Air-gap settings
+------------------
+
+``deploy_operator.py`` resolves the image source and layout once per namespace and saves them to
+``scripts/airgapDetails/<namespace>/airgap_configuration.toml``. The operator Helm values, the generated
+CRs (``prerequisites.py``) and the mirror IDMS all read this file, so they cannot disagree. The file is
+rewritten on every ``deploy_operator.py`` run, so a later connected deployment never inherits an earlier
+private registry choice. ``imageDetails.toml`` is not namespace specific and is only used for its image list.
+
+Saved keys: ``IMAGE_SOURCE`` (``private_registry``, ``mirror`` or ``connected``), ``PRIVATE_REGISTRY_URL``
+and ``FLATTEN_PATH`` (the last two are omitted for ``connected``). Registry overrides are applied to CRs only
+when ``IMAGE_SOURCE`` is ``private_registry``.
+
+Interactive: after choosing air-gap you are asked whether the copied images keep the source path or were
+flattened. Flattened images cannot be mirrored, so the mirror option is not offered. For a private registry,
+the registry and layout you give are used as entered, with no confirmation prompt.
+
+Silent (``silent_install_deployoperator.toml``): ``AIRGAPPED``, ``MIRROR_CONFIG``, ``PRIVATE_REGISTRY_URL``
+and ``PRIVATE_REGISTRY_FLATTEN_PATH`` select the mode, registry and layout. Nothing is prompted;
+an unset ``PRIVATE_REGISTRY_FLATTEN_PATH`` means keep path. ``MIRROR_CONFIG = true`` requires ``PRIVATE_REGISTRY_URL`` and
+cannot be combined with a private registry or ``PRIVATE_REGISTRY_FLATTEN_PATH = true``; it does not need an
+``ENTITLEMENT_KEY``, and no ``ibm-entitlement-key`` pull secret is created when none is provided.
 
 ---------------
 Troubleshooting

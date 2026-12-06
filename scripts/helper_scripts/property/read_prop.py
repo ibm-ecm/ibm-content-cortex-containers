@@ -1535,6 +1535,9 @@ class ReadPropAIServicesIntegration(ReadProp):
     VALIDATION_MODELS = {
         'root': AIServicesIntegrationConfig
     }
+
+    # NAVIGATOR_INTERNAL_URL is optional (not available e.g. when Content runs on tWAS)
+    OPTIONAL_EMPTY_FIELDS = {'NAVIGATOR_INTERNAL_URL'}
     
     def __init__(self, propertyfile: str, logger: logging.Logger, console: Optional[Console] = None,
                  auto_display_errors: bool = False):
@@ -1685,6 +1688,10 @@ class WDUConfig(BaseModel):
     WDU_RESULT_PVC_NAME: str = Field("wdu-result-pvc", description="Name of the WDU results PVC")
     WDU_RESULT_PVC_SIZE: str = Field("10Gi", description="Size of the WDU results PVC")
     WDU_ENABLE_WXAI: bool = Field(False, description="Enable WatsonX AI for KVP extraction")
+    # FS_GROUP_ID — CNCF platforms only. Written to the property file by create_wdu_propertyfile()
+    # only when platform == "other" (CNCF). Optional so that OCP property files (which omit it)
+    # still pass validation. Must be a positive integer when present.
+    FS_GROUP_ID: Optional[int] = Field(None, gt=0, description="fsGroup GID for WDU pods (CNCF only)")
 
     # postgres_session and postgres_transaction are written by create_wdu_propertyfile().
     # The legacy "postgres" key is kept optional so that old property files still parse.
@@ -1814,6 +1821,9 @@ class ReadPropModelGateway(ReadProp):
     """
 
     VALIDATION_MODELS = {'default': ModelGatewayConfig}
+
+    # ADMIN_PASSWORD is optional: blank means an API key is auto-generated
+    OPTIONAL_EMPTY_FIELDS = {'ADMIN_PASSWORD'}
 
     def __init__(self, propertyfile: str, logger: logging.Logger,
                  console: Optional[Console] = None):

@@ -37,11 +37,32 @@ INSECURE = false
 NAMESPACE = "<Required>"
 
 # The name of the tenant to create or reuse.
+# For several tenants, remove TENANT_NAME and use [TENANT_N] tables instead
+# (see "Multiple tenants" at the end of this file).
 TENANT_NAME = "my-tenant"
 
-# Automatically patch ibm-providers-config-secret after provision completes.
-# Set to true to run provision and patch-secret in a single command.
-PATCH_SECRET = false
+# ####################################################
+# ##               Secrets                          ##
+# ####################################################
+
+# Nothing is written to the cluster unless you ask for it. For each Secret choose:
+#   "none"  - do nothing
+#   "yaml"  - write a manifest to .mgw/ for you to review and apply yourself:
+#               kubectl apply --server-side -f .mgw/<secret-name>.yaml
+#   "apply" - create/update the Secret in the cluster (needs kubectl access)
+# The manifests contain API keys: keep them private and do not commit them.
+
+# ibm-providers-config-secret, generated after provision completes.
+# (Replaces the older boolean PATCH_SECRET; PATCH_SECRET = true still means "apply".)
+PATCH_SECRET_MODE = "none"
+
+# Multiple tenants only: the secret describes ONE tenant, so name the one whose
+# providers it should contain (tenant name or UUID).
+# PATCH_SECRET_TENANT = "tenant-a"
+
+# model-gateway-cli-state: a backup of .mgw/state.json (holds the tenant API key,
+# which the gateway never shows again). Restore with: restore-state --from-secret
+STATE_SECRET_MODE = "none"
 
 # ####################################################
 # ##                 Providers                      ##
@@ -53,8 +74,9 @@ PATCH_SECRET = false
 # Supported provider types (PROVIDER_TYPE):
 #   azure-openai, watsonxai, openai
 #
-# Provider credentials can be set here or exported as environment variables
-# before running the script (env vars take precedence).
+# Provider credentials set in a provider's table below are used for that provider.
+# Any credential not set there must be exported as an environment variable
+# before running the script.
 #
 # Exactly ONE model across ALL providers must have DEFAULT = true.
 # That model becomes the active_llm written into ibm-providers-config-secret.
@@ -130,3 +152,48 @@ DEFAULT = true
 # ID = "gpt-4o"
 # ALIAS = ""                              # Optional
 # DESCRIPTION = ""                        # Optional
+
+# ####################################################
+# ##               Multiple tenants                 ##
+# ####################################################
+
+# To provision more than one tenant in a single run, delete TENANT_NAME and every
+# top-level [PROVIDER_N] table above, then define each tenant as a [TENANT_N]
+# table with its own providers underneath it. Tenants are provisioned in order.
+# Tenant names must be unique. Every tenant is saved to .mgw/state.json; use
+#   model-gateway.py tenant use <name>      to choose the active one, or
+#   model-gateway.py --tenant <name> ...    to act on one tenant for a single command.
+#
+# Provider credentials may be set inside each provider table (as above) or exported
+# as environment variables. A key set in one tenant's table is NOT carried over to
+# the next tenant, so give every provider its own credentials.
+#
+# ibm-providers-config-secret can describe only one tenant. Set PATCH_SECRET_TENANT
+# (above) to choose which; the secret is skipped if it is unset and several tenants
+# were provisioned.
+#
+# [TENANT_1]
+# NAME = "tenant-a"
+#
+# [TENANT_1.PROVIDER_1]
+# NAME = "tenant-a-openai"
+# PROVIDER_TYPE = "openai"
+# OPENAI_API_KEY = "<Required>"
+#
+# [[TENANT_1.PROVIDER_1.MODELS]]
+# ID = "gpt-4o"
+# DEFAULT = true
+#
+# [TENANT_2]
+# NAME = "tenant-b"
+#
+# [TENANT_2.PROVIDER_1]
+# NAME = "tenant-b-azure"
+# PROVIDER_TYPE = "azure-openai"
+# AZURE_OPENAI_API_KEY = "<Required>"
+# AZURE_OPENAI_RESOURCE_NAME = "<Required>"
+# AZURE_OPENAI_API_VERSION = "2024-12-01-preview"
+#
+# [[TENANT_2.PROVIDER_1.MODELS]]
+# ID = "<Required>"
+# DEFAULT = true

@@ -618,8 +618,7 @@ Each provider can have multiple models configured:
 **Key Properties**:
 
 **GraphQL Integration**:
-- **GRAPHQL_ENDPOINT**: GraphQL service endpoint URL
-- **GRAPHQL_SSL_ENABLED**: Enable SSL for GraphQL connection (true/false)
+- **GRAPHQL_ENDPOINT**: GraphQL service endpoint URL (`https://` for SSL, `http://` for non-SSL)
 
 **Navigator Integration**:
 - **NAVIGATOR_URL**: IBM Content Navigator URL
@@ -630,9 +629,12 @@ Each provider can have multiple models configured:
 - **IDP_ID**: Identity Provider ID (if AUTH_MODE is OIDC)
 - **LDAP_ID**: LDAP server ID (if AUTH_MODE is LDAP)
 
-**SSL Configuration**: If GRAPHQL_SSL_ENABLED is true:
+**SSL Configuration**: If GRAPHQL_ENDPOINT starts with `https://`:
 - Place GraphQL SSL certificates in `ssl-certs/graphql/` folder
 - Certificates must be in PEM format
+
+If GRAPHQL_ENDPOINT starts with `http://` (non-SSL), no certificate is required and
+`graphql_cert_secret` is not written to the integration ConfigMap.
 
 **Usage**:
 - This file is only created when AI Services Operator is deployed

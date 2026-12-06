@@ -54,3 +54,15 @@ spec:
   storage:
     size: "10Gi"
     storageClass: "<Required>"
+
+  ## Resource requests and limits for the PostgreSQL containers.
+  ## The PG operator does not set defaults, so these must be specified.
+  resources:
+    limits:
+      cpu: "1"
+      memory: 2Gi
+      ephemeral-storage: "512Mi"
+    requests:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: "128Mi"

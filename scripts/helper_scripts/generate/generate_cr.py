@@ -17,6 +17,7 @@ from ruamel.yaml import CommentedMap
 from ruamel.yaml import YAML
 
 from ..utilities.prerequisites_utilites import collect_visible_files, is_email
+from .private_registry import RegistryConfig, apply_content_registry
 
 
 # Function to remove protocol from URL
@@ -50,8 +51,10 @@ class GenerateCR:
 
     def __init__(self, db_properties={}, ldap_properties={}, usergroup_properties={}, deployment_properties={},
                  ingress_properties={}, customcomponent_properties={}, idp_properties={}, scim_properties={},
-                 logger: Optional[Logger]=None, namespace=""):
+                 logger: Optional[Logger]=None, namespace="", registry_config: Optional[RegistryConfig] = None):
         self._logger = logger
+        # Private registry (airgap) settings; None keeps the default image locations.
+        self._registry_config = registry_config
 
         self._db_properties = db_properties
         self._ldap_properties = ldap_properties
@@ -63,7 +66,7 @@ class GenerateCR:
         self._scim_properties = scim_properties
         self._namespace = namespace
 
-        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.1")
+        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
 
         self._generate_folder = Path.cwd() / "generatedFiles" / self._namespace
         # Navigate up two levels to the parent directory
@@ -131,6 +134,12 @@ class GenerateCR:
 
         # call function to generate custom component properties if required
         self.populate_custom_property_section(feature_dict)
+
+        # Must run after the sections above: they replace ecm_configuration / navigator_configuration
+        if self._registry_config:
+            self._logger.info("Applying private registry %s (%s) to the Content CR",
+                              *self._registry_config.summary())
+            apply_content_registry(self._merged_data["spec"], self._registry_config)
 
         self.write_cr_template()
 

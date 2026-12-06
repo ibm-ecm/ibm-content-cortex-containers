@@ -15,7 +15,7 @@ metadata:
     app.kubernetes.io/instance: ibm-redis
     app.kubernetes.io/managed-by: ibm-redis
     app.kubernetes.io/name: ibm-redis
-    release: 1.4.0
+    release: 1.4.1
   name: ibm-redis-role
 rules:
 - apiGroups:

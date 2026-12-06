@@ -140,6 +140,7 @@ class LoadExtract:
         self._dest_creds = ""          # "<username>:<password>" for private registry
         self._dest_cert_dir = ""       # directory containing the private registry CA cert
         self._dev_image_tag = ""       # sprint tag to substitute for operand tags in dev mode
+        self._flatten_path = False     # True: <registry>/<image>; False (default): keep source path under <registry>
 
         # Variables to store the image details
         self._repo_tag_list = []
@@ -254,6 +255,14 @@ class LoadExtract:
     @dest_cert_dir.setter
     def dest_cert_dir(self, value):
         self._dest_cert_dir = value
+
+    @property
+    def flatten_path(self):
+        return self._flatten_path
+
+    @flatten_path.setter
+    def flatten_path(self, value):
+        self._flatten_path = bool(value)
 
     @property
     def dev_image_tag(self):
@@ -445,7 +454,7 @@ class LoadExtract:
             now = datetime.now()
             dt_string = now.strftime("%Y-%m-%d_%H-%M")
             zip_folder(os.path.join(os.getcwd(), "backups", "imageDetails_" + dt_string),
-                       os.path.join(os.getcwd(), "imageDetails"))
+                       self._image_details_folder)
             shutil.rmtree(self._image_details_folder)
             os.mkdir(self._image_details_folder)
         else:
@@ -912,6 +921,8 @@ class LoadExtract:
         self._logger.info(f"Creating image details dictionary using toml file: {self._image_details_file}")
         if image_details_dict is None:
             image_details_dict = toml.loads(open(self._image_details_file, encoding="utf-8").read())
+        # Only dict entries are image components (skips settings such as FLATTEN_PATH)
+        image_details_dict = {k: v for k, v in image_details_dict.items() if isinstance(v, dict)}
         self._repo_tag_dict_from_file["components"] = list(image_details_dict.keys())
         self._number_of_images = len(image_details_dict.keys())
 
@@ -1344,14 +1355,21 @@ class LoadExtract:
             tag_or_digest = self._repo_tag_dict_from_file["tag"][i]
             repository = self._repo_tag_dict_from_file["repository"][i]
             
-            # Use only the image name (leaf segment of the source path) when
-            # building the destination.  The customer's PRIVATE_REGISTRY_URL
-            # already contains their full namespace/path; appending the IBM
-            # source namespace folders (cpopen/, cp/cp4a/fncm/, etc.) on top
-            # would create an unintended double-path.
+            # Flattened: use only the image name (leaf segment of the
+            # source path) when building the destination.
             #   icr.io/cpopen/ibm-usage-metering-operator → <registry>/ibm-usage-metering-operator
             #   cp.icr.io/cp/cp4a/fncm/cpe               → <registry>/cpe
-            image_name_only = repository.split("/")[-1]
+            # Keep path (default): preserve the source path (minus the source registry host).
+            #   icr.io/cpopen/ibm-usage-metering-operator → <registry>/cpopen/ibm-usage-metering-operator
+            #   cp.icr.io/cp/cp4a/fncm/cpe               → <registry>/cp/cp4a/fncm/cpe
+            if self._flatten_path:
+                image_name_only = repository.split("/")[-1]
+            else:
+                segments = repository.split("/")
+                first = segments[0]
+                if len(segments) > 1 and ("." in first or ":" in first or first == "localhost"):
+                    segments = segments[1:]
+                image_name_only = "/".join(segments)
 
             # Handle both tag and digest formats
             if tag_or_digest.startswith("sha256:"):

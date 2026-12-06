@@ -1159,6 +1159,7 @@ def upgrade_deployment_details(
     ai_services_update_list: list,
     version_details: dict,
     download_folder_path: str = "",
+    operand_updates_list: list = None,
 ):
     """
     Display upgrade deployment details with per-CR update sections.
@@ -1173,6 +1174,7 @@ def upgrade_deployment_details(
         ai_services_update_list: Updates applied to the CCXAIServices CR (may be empty).
         version_details:         Dictionary containing version/namespace/platform info.
         download_folder_path:    Path to CCxUpgrade/<namespace> folder.
+        operand_updates_list:    Version updates planned for Model Gateway / Redis CRs (may be empty).
 
     Returns:
         Rich renderable (Group of three Columns rows).
@@ -1230,6 +1232,7 @@ def upgrade_deployment_details(
         r for r in [
             _cr_table("FNCMCluster CR Updates",   "📄", "cyan",    content_update_list),
             _cr_table("CCXAIServices CR Updates", "🤖", "magenta", ai_services_update_list),
+            _cr_table("Model Gateway / Redis CR Updates", "🧩", "green", operand_updates_list),
         ]
         if r is not None
     ]
@@ -2014,7 +2017,7 @@ def mustgather_network_results(networkpolicy_folder: str, namespace='<namespace>
     left_panel = Group(*left_panel_list)
 
     right_panel_list.append(Panel.fit("Network Policy Files Structure"))
-    right_panel_list.append(print_directory_tree("FNCMNetworkPolicies", networkpolicy_folder))
+    right_panel_list.append(print_directory_tree("CCXNetworkPolicies", networkpolicy_folder))
 
     right_panel = Group(*right_panel_list)
 

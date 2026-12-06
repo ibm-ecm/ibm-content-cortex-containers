@@ -81,6 +81,26 @@ def collect_visible_files(directory_path='.'):
     return [item.name for item in visible_files]
 
 
+def get_generated_trusted_cert_secret_names(generate_folder):
+    """
+    Return the names of the trusted-cert Secrets generated under <generate_folder>/ssl/trusted-certs.
+
+    The Secret name is the generated file name without its extension, matching the naming
+    that GenerateCR uses for shared_configuration.trusted_certificate_list.
+
+    Args:
+        generate_folder: Path to generatedFiles/<namespace> (str or Path).
+
+    Returns:
+        Sorted list of Secret names; empty when the folder does not exist (no trusted certs,
+        or vault is enabled and no ssl/ folder is generated).
+    """
+    trusted_folder = Path(generate_folder) / "ssl" / "trusted-certs"
+    if not trusted_folder.is_dir():
+        return []
+    return sorted({name.split(".")[0] for name in collect_visible_files(str(trusted_folder))})
+
+
 # Adding idp certificate to trusted certificates folder
 def add_idp_to_trusted_certs(ssl_cert_folder, trusted_certs_folder):
     if os.path.exists(ssl_cert_folder):
@@ -184,6 +204,19 @@ def check_pem_key_format(ssl_cert,passkey=None):
         else:
             # File could not be read
             return False
+
+
+def is_http_graphql_endpoint(graphql_prop) -> bool:
+    """Return True when the GraphQL endpoint uses plain http:// (no TLS).
+
+    Args:
+        graphql_prop: AI Services integration properties dict (may be None/empty).
+
+    Returns:
+        True if GRAPHQL_ENDPOINT starts with ``http://`` (case-insensitive), else False.
+    """
+    endpoint = (graphql_prop or {}).get("GRAPHQL_ENDPOINT", "")
+    return isinstance(endpoint, str) and endpoint.strip().lower().startswith("http://")
 
 
 # Function to check if ssl cert is of pem format
@@ -538,8 +571,10 @@ def check_ssl_folders(db_prop=None, ldap_prop=None, ssl_cert_folder=None,
                                 if not pem_key_check:
                                     incorrect_cert[folder] = ["certificate"]
 
-        # for graphql certs - always required when graphql folder exists
-        # GraphQL certificates are mandatory for AI Services integration
+        # for graphql certs - required when the graphql folder exists, unless the
+        # GraphQL endpoint is plain http:// (non-SSL), in which case no cert is needed
+        if is_http_graphql_endpoint(graphql_prop):
+            graphql_folders = []
         for folder in graphql_folders:
             ssl_certs = collect_visible_files(os.path.join(ssl_cert_folder, folder))
             if not ssl_certs:

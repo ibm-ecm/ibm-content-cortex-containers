@@ -10,58 +10,58 @@
 ###############################################################################
 
 # Release Details
-DATE = "2026-10-30"
-RELEASE = "IBM Content Cortex 26.0.1IF1"
+DATE = "2026-11-25"
+RELEASE = "IBM Content Cortex 26.0.1IF2"
 
 # Bundle-wide Repository Details
-VERSION = "26.1.1"
+VERSION = "26.1.2"
 APP_VERSION = "26.0.1"
 
 # Content Operator
 [content]
-VERSION = "26.1.1"
+VERSION = "26.1.2"
 APP_VERSION = "26.0.1"
 HELM_CHART_NAME = "ibm-content-operator"
 
 # AI Services Operator
 [ai-services]
-VERSION = "26.1.1"
+VERSION = "26.1.2"
 APP_VERSION = "26.0.1"
 HELM_CHART_NAME = "ibm-ccx-ai-services-operator"
 
 # Model Gateway Operator
 [model-gateway]
-VERSION = "13.0.6"
-APP_VERSION = "13.0.6"
+VERSION = "13.0.8"
+APP_VERSION = "13.0.8"
 HELM_CHART_NAME = "ibm-model-gateway-operator"
 
 # Watson Enhanced Extraction Operator
 [enhanced-extraction]
-VERSION = "26.1.1"
+VERSION = "26.1.2"
 APP_VERSION = "26.0.1"
 HELM_CHART_NAME = "ibm-ccx-wdu-services-operator"
 
 # Cloud Native PostgreSQL Operator
 [cnpg]
-VERSION = "28.4.8"
-APP_VERSION = "28.4.8"
+VERSION = "28.4.11"
+APP_VERSION = "28.4.11"
 HELM_CHART_NAME = "ibm-pg-operator"
 
 # Redis Operator
 [redis]
-VERSION = "1.4.0"
-APP_VERSION = "1.4.0"
+VERSION = "1.4.1"
+APP_VERSION = "1.4.1"
 HELM_CHART_NAME = "ibm-redis-operator"
 
 # Usage Metering Operator
 [usage-metering]
-VERSION = "1.0.9"
-APP_VERSION = "1.0.9"
+VERSION = "1.0.10"
+APP_VERSION = "1.0.10"
 HELM_CHART_NAME = "ibm-usage-metering"
 
 # License Service Operator
 [license-service]
-VERSION = "4.2.26"
+VERSION = "4.2.27"
 APP_VERSION = "4.2.0"
 HELM_CHART_NAME = "ibm-licensing-cluster-scoped"
 

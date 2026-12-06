@@ -37,6 +37,22 @@ spec:
   ## Route to the primary (read-write) instance.
   type: rw
 
+  ## Resource requests and limits for the PgBouncer container.
+  ## The PG operator does not set defaults, so these must be specified.
+  template:
+    spec:
+      containers:
+        - name: pgbouncer
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+              ephemeral-storage: "512Mi"
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: "128Mi"
+
   pgbouncer:
     parameters:
       ## Maximum number of server connections per (database, user) pair.

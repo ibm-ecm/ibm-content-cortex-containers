@@ -91,7 +91,7 @@ spec:
       #   tolerationSeconds: 3600
       initContainers:
         - name: folder-prepare-container
-          image: "icr.io/cpopen/icp4a-content-operator@sha256:33763165bfa3322732fef98346b6e56c2f7d2a74eee6a38adfce828a301fec4c"
+          image: "icr.io/cpopen/icp4a-content-operator@sha256:3a41c3b4b95c744650e5b990e27b825289ac46ea94f6d5282eea244f6f61bd31"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -130,7 +130,7 @@ spec:
               cp -rp /opt/ibm/* /ibm-folder
       containers:
         - name: operator
-          image: "icr.io/cpopen/icp4a-content-operator@sha256:33763165bfa3322732fef98346b6e56c2f7d2a74eee6a38adfce828a301fec4c"
+          image: "icr.io/cpopen/icp4a-content-operator@sha256:3a41c3b4b95c744650e5b990e27b825289ac46ea94f6d5282eea244f6f61bd31"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

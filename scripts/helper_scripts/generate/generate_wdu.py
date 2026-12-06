@@ -27,6 +27,8 @@ from typing import Dict, List, Optional, Tuple
 from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.scalarstring import SingleQuotedScalarString
 
+from .private_registry import RegistryConfig, apply_wdu_registry
+
 
 class GenerateWDU:
     """
@@ -43,13 +45,22 @@ class GenerateWDU:
         deployment_properties: Dict,
         namespace: str = "",
         logger: Optional[Logger] = None,
+        live_root_ca_secret: Optional[str] = None,
+        live_deployment_context: Optional[str] = None,
+        registry_config: Optional[RegistryConfig] = None,
     ):
         self._logger = logger
         self._wdu_properties = wdu_properties
         self._deployment_properties = deployment_properties
         self._namespace = namespace
+        # When set, these override the property-file topology inference in generate_cr().
+        # Used when a live FNCMCluster CR is detected in the namespace during generate mode.
+        self._live_root_ca_secret = live_root_ca_secret
+        self._live_deployment_context = live_deployment_context
+        # Private registry (airgap) settings; None keeps the default image locations.
+        self._registry_config = registry_config
 
-        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.1")
+        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
 
         # Track generated files
         self._generated_files: List[Tuple[str, Path, int]] = []
@@ -128,10 +139,21 @@ class GenerateWDU:
             # CPE=True in deployment_properties is the canonical signal.
             content_deployed = bool(self._deployment_properties.get("CPE", False))
 
-            # sc_deployment_context and root_ca_secret depend on the deployment topology:
-            #   Content + WDU  → FNCM context, share the Content CA secret
-            #   WDU only       → Standalone context, use WDU's own CA secret
-            if content_deployed:
+            # sc_deployment_context and root_ca_secret depend on the deployment topology.
+            # Priority order:
+            #   1. live_root_ca_secret / live_deployment_context — set when a live
+            #      FNCMCluster CR was detected in the namespace during generate mode
+            #      (non-WDU → WDU scenario, user confirmed integration).
+            #   2. CPE=True in deployment_properties — Content co-deployed in same run.
+            #   3. Default Standalone — WDU-only with no Content in the namespace.
+            if self._live_root_ca_secret and self._live_deployment_context:
+                shared["sc_deployment_context"] = self._live_deployment_context
+                shared["root_ca_secret"] = self._live_root_ca_secret
+                self._log_info(
+                    f"Using live-detected root CA: root_ca_secret={self._live_root_ca_secret}, "
+                    f"sc_deployment_context={self._live_deployment_context}"
+                )
+            elif content_deployed:
                 shared["sc_deployment_context"] = "FNCM"
                 shared["root_ca_secret"] = "content-root-ca"
             else:
@@ -149,9 +171,11 @@ class GenerateWDU:
             wdu_license = "Essentials"
             shared["sc_ccx_license_model"] = SingleQuotedScalarString(wdu_license)
 
-            shared["sc_deployment_platform"] = SingleQuotedScalarString(
-                self._deployment_properties.get("PLATFORM", "<Required>")
-            )
+            # PLATFORM is sourced from deployment_properties (ccx-deployment.toml / silent config),
+            # never from ccx-wdu.toml — the customer already answered this during prerequisites.
+            platform = self._deployment_properties.get("PLATFORM", "<Required>")
+            shared["sc_deployment_platform"] = SingleQuotedScalarString(platform)
+
             # Profile size defaults to "small" in the template; only override when
             # the deployment properties carry an explicit DEPLOYMENT_PROFILE_SIZE.
             shared["sc_deployment_profile_size"] = SingleQuotedScalarString(
@@ -168,6 +192,32 @@ class GenerateWDU:
             storage = shared.get("storage_configuration", CommentedMap())
             storage["sc_fast_file_storage_classname"] = SingleQuotedScalarString(str(_fast_sc))
             shared["storage_configuration"] = storage
+
+            # Point images at the private registry (airgap) when one is configured
+            if self._registry_config:
+                self._log_info("Applying private registry %s (%s) to the WDU CR" % self._registry_config.summary())
+                apply_wdu_registry(spec, self._registry_config)
+
+            # CNCF (non-OCP) platforms: set sc_security_context.fs_group from FS_GROUP_ID.
+            # On CNCF/RKE no SCC injects fsGroup, so the wdu-api-distributed pods cannot
+            # read the TLS secret mounted at defaultMode 0600 without this.
+            # On OCP/ROKS the SCC injects fsGroup automatically — omit the field entirely.
+            # PLATFORM is "other" internally for CNCF; the silent config writes "CNCF".
+            _is_cncf = str(platform).lower() in ("other", "cncf")
+            group_id_raw = self._wdu_properties.get("FS_GROUP_ID")
+            if _is_cncf and group_id_raw not in (None, "", "<Required>"):
+                try:
+                    fs_group = int(group_id_raw)
+                    sc_security = shared.get("sc_security_context", CommentedMap())
+                    sc_security["fs_group"] = fs_group
+                    shared["sc_security_context"] = sc_security
+                    self._log_info(f"WDU CR: set sc_security_context.fs_group={fs_group} (CNCF platform)")
+                except (ValueError, TypeError):
+                    self._log_error(
+                        f"WDU: FS_GROUP_ID '{group_id_raw}' is not a valid integer — "
+                        "sc_security_context.fs_group will not be set. "
+                        "Please set FS_GROUP_ID to a numeric GID in ccx-wdu.toml."
+                    )
 
             with open(self._generated_cr, "w") as f:
                 self._yaml.dump(cr, f)

@@ -18,7 +18,7 @@ spec:
     accept: true
 
   ## The version of IBM Redis CP to deploy.
-  version: "1.4.0"
+  version: "1.4.1"
 
   ## IBM Redis CP image repository pull secret.
   redis_image_pull_secret: "ibm-entitlement-key"

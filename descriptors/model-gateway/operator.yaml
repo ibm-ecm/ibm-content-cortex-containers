@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/instance: ibm-model-gateway
     app.kubernetes.io/managed-by: ibm-model-gateway
     app.kubernetes.io/name: ibm-model-gateway
-    release: 26.1.0
+    release: 13.0.8
 spec:
   replicas: 1
   selector:
@@ -33,7 +33,7 @@ spec:
         com.ibm.fncm.networking/egress-allow-same-namespace: "true"
         com.ibm.fncm.networking/egress-allow-k8s-services: "true"
         com.ibm.fncm.networking/egress-allow-all: "true"
-        release: 26.1.0
+        release: 13.0.8
       annotations:
         productID: "9c2d4f167cdb411fa3b1d787eb3c7c34"
         productName: "IBM Content Cortex Essentials"
@@ -88,7 +88,7 @@ spec:
       #   tolerationSeconds: 3600
       containers:
         - name: manager
-          image: "icr.io/cpopen/ibm-cpd-model-gateway-operator@sha256:f5cd020ab0b945f64144920a8c1f92166836a454cf3a073debba461bf7fce30b"
+          image: "icr.io/cpopen/ibm-cpd-model-gateway-operator@sha256:69b05a8649315e6c3b02de4ff1579115ddc685b9a888dd64835e7708c59a5316"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

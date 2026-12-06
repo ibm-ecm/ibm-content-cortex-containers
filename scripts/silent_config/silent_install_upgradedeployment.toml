@@ -43,6 +43,8 @@ NAMESPACE = "<Required>"
 # ##              CR Upgrade Options                ##
 # ####################################################
 
-# Option to scale down all deployments to zero and apply the updated CR
-# This option is useful when you want to update the CR and not start the upgrade process
+# Option to apply the upgraded Custom Resources to the cluster automatically.
+#   true  - generate the upgraded CRs and apply them
+#   false - generate and save the upgraded CRs under CCxUpgrade/<namespace>/ only, so you can
+#           review them and apply them yourself with kubectl apply (nothing is changed on the cluster)
 APPLY_CR = true

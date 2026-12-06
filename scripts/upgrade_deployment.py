@@ -435,27 +435,32 @@ def run_deployment_upgrade():
     """
     _content_present = state["upgrade"]._cr_present
     _ai_svcs_present = state["upgrade"]._ai_services_cr_present
+    _operands_present = state["upgrade"].operand_crs_present
 
     # Defensive gate — should already have been caught by main(), but kept as a
     # safety net in case run_deployment_upgrade() is called directly in tests.
-    if not _content_present and not _ai_svcs_present:
+    if not _content_present and not _ai_svcs_present and not _operands_present:
         print()
         print(Panel(
             f"[bold red]✗ No IBM Content Cortex Deployment Found[/bold red]\n\n"
             f"No deployment found in namespace: [cyan]{state['setup']._namespace}[/cyan]\n\n"
             f"[bold white]At least one of the following must exist:[/bold white]\n"
             f"  • FNCMCluster (Content Operator)\n"
-            f"  • CCXAIServices (AI Services Operator)\n\n"
+            f"  • CCXAIServices (AI Services Operator)\n"
+            f"  • modelgateway (Model Gateway Operator)\n"
+            f"  • rediscps (Redis Operator)\n\n"
             f"[yellow]💡 Tip:[/yellow]\n"
             f"  [cyan]kubectl get fncmclusters -n {state['setup']._namespace}[/cyan]\n"
-            f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]",
+            f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]\n"
+            f"  [cyan]kubectl get modelgateway,rediscps -n {state['setup']._namespace}[/cyan]",
             title="[bold red]❌ Deployment Not Found[/bold red]",
             border_style="red",
             padding=(1, 2),
             expand=False,
         ))
         state["logger"].error(
-            f"No FNCMCluster or CCXAIServices CR found in namespace {state['setup']._namespace}")
+            f"No FNCMCluster, CCXAIServices, Model Gateway or Redis CR found in namespace "
+            f"{state['setup']._namespace}")
         raise typer.Exit(code=1)
 
     # ── License is already resolved: collected in main() before namespace/Upgrade init.
@@ -477,7 +482,12 @@ def run_deployment_upgrade():
         _det.append("  ✓ " if _content_present  else "  – ", style="bold green" if _content_present  else "dim")
         _det.append("FNCMCluster (Content Operator)\n",    style="white" if _content_present  else "dim")
         _det.append("  ✓ " if _ai_svcs_present  else "  – ", style="bold green" if _ai_svcs_present  else "dim")
-        _det.append("CCXAIServices (AI Services Operator)", style="white" if _ai_svcs_present else "dim")
+        _det.append("CCXAIServices (AI Services Operator)\n", style="white" if _ai_svcs_present else "dim")
+        _det.append("  ✓ " if _operands_present else "  – ", style="bold green" if _operands_present else "dim")
+        _det.append("Model Gateway / Redis", style="white" if _operands_present else "dim")
+        for _op in state["upgrade"].operand_crs:
+            _det.append(f"\n      {_op['label']} '{_op['name']}' "
+                        f"(spec.version {_op['cr'].get('spec', {}).get('version', 'unknown')})", style="dim")
         print()
         print(Panel(_det, title="[bold cyan]Detected CRs[/bold cyan]",
                     border_style="cyan", padding=(1, 2), expand=False))
@@ -499,7 +509,8 @@ def run_deployment_upgrade():
 
     print()
     deployment_info = upgrade_deployment_details(
-        content_update_list, ai_services_update_list, state["version_details"], folder_path)
+        content_update_list, ai_services_update_list, state["version_details"], folder_path,
+        operand_updates_list=state["upgrade"].operand_updates_list)
     print(deployment_info)
     print()
 
@@ -523,7 +534,37 @@ def run_deployment_upgrade():
     print()
     prereq_steps()
 
-    if not state["dryrun"]:
+    # APPLY_CR = false (silent config): prepare the CRs but let the user review and apply them.
+    _apply_cr = getattr(state["setup"], "_apply_cr", True)
+
+    if not state["dryrun"] and not _apply_cr:
+        folder_path = state["upgrade"].download_location
+        _cr_dir = state["upgrade"].cr_template_save_location
+        # Every upgraded CR (content, AI services, MG, Redis) is saved as <name>_<version>_cr.yaml
+        _suffix = f"_{state['version_details']['version'].replace('.', '')}_cr.yaml"
+        _cmds = [
+            f"kubectl apply -f {os.path.join(_cr_dir, _f)} -n {state['setup']._namespace}"
+            for _f in sorted(os.listdir(_cr_dir)) if _f.endswith(_suffix)
+        ]
+        print()
+        print(Panel(
+            "[bold yellow]📝 CRs Prepared — Not Applied (APPLY_CR = false)[/bold yellow]\n\n"
+            "[white]The upgraded CR file(s) have been saved for review. "
+            "[bold]No changes were made[/bold] to your live deployment.\n\n"
+            "[cyan]Generated files:[/cyan] " + folder_path + "\n\n"
+            "[white]After reviewing, apply them with:[/white]\n"
+            + "\n".join(f"  [cyan]{_c}[/cyan]" for _c in _cmds) + "\n\n"
+            "[white]Usage metering metrics are in:[/white] "
+            + state["upgrade"]._metrics_save_location + "\n\n"
+            "[dim]Set [bold]APPLY_CR = true[/bold] in the silent config to apply them automatically.[/dim]",
+            title="[bold yellow]Manual Apply Required[/bold yellow]",
+            border_style="yellow",
+            padding=(1, 2),
+            expand=False,
+        ))
+        print()
+        state["logger"].info("APPLY_CR is false — CRs prepared and saved, nothing applied to the cluster")
+    elif not state["dryrun"]:
         print()
         print(Panel(
             "[bold white]🚀 Starting IBM Content Cortex Deployment Upgrade[/bold white]\n\n"
@@ -1011,12 +1052,18 @@ def prereq_steps():
         expand=False
     ))
     print()
+    # APPLY_CR = false (silent config) saves the CRs for manual review instead of applying them
+    if getattr(state["setup"], "_apply_cr", True):
+        apply_action = "Apply the upgraded Custom Resource to the cluster"
+    else:
+        apply_action = ("Save the upgraded Custom Resources for review "
+                        "(APPLY_CR = false, nothing is applied to the cluster)")
     if state["version_details"]["version"] in ["5.7.0"]:
         print(Panel(
             "[bold red]⚠️  IMPORTANT: Next Steps[/bold red]\n\n"
             "[bold white]Proceeding will perform the following actions:[/bold white]\n\n"
             "  [yellow]1.[/yellow] Remove owner references from existing network policies\n"
-            "  [yellow]3.[/yellow] Apply the upgraded Custom Resource to the cluster\n\n"
+            f"  [yellow]3.[/yellow] {apply_action}\n\n"
             "[bold white]What will be preserved:[/bold white]\n"
             "  [green]✓[/green] All data in databases and object stores\n"
             "  [green]✓[/green] Persistent volumes and claims\n"
@@ -1034,7 +1081,7 @@ def prereq_steps():
         print(Panel(
             "[bold red]⚠️  IMPORTANT: Next Steps[/bold red]\n\n"
             "[bold white]Proceeding will perform the following actions:[/bold white]\n\n"
-            "  [yellow]1.[/yellow] Apply the upgraded Custom Resource to the cluster\n\n"
+            f"  [yellow]1.[/yellow] {apply_action}\n\n"
             "[bold white]What will be preserved:[/bold white]\n"
             "  [green]✓[/green] All data in databases and object stores\n"
             "  [green]✓[/green] Persistent volumes and claims\n"
@@ -1252,27 +1299,37 @@ def main(ctx: typer.Context,
     state["upgrade"].version_details = state["version_details"]
     state["upgrade"].deployment_details = state["deployment_details"]
 
-    # At least one CR (FNCMCluster or CCXAIServices) must be present to proceed.
+    # Target Model Gateway / Redis versions come from version.toml
+    state["upgrade"].target_operand_versions = {
+        _key: (version_data or {}).get(_key, {}).get("VERSION")
+        for _key in ("model-gateway", "redis")
+    }
+
+    # At least one CR (FNCMCluster, CCXAIServices, Model Gateway or Redis) must be present.
     _content_present  = state["upgrade"]._cr_present
     _ai_svcs_present  = state["upgrade"]._ai_services_cr_present
-    if not _content_present and not _ai_svcs_present:
+    if not _content_present and not _ai_svcs_present and not state["upgrade"].operand_crs_present:
         print()
         print(Panel(
             f"[bold red]✗ No IBM Content Cortex Deployment Found[/bold red]\n\n"
             f"No deployment found in namespace: [cyan]{state['setup']._namespace}[/cyan]\n\n"
             f"[bold white]At least one of the following Custom Resources must exist:[/bold white]\n"
             f"  • FNCMCluster (Content Operator)\n"
-            f"  • CCXAIServices (AI Services Operator)\n\n"
+            f"  • CCXAIServices (AI Services Operator)\n"
+            f"  • modelgateway (Model Gateway Operator)\n"
+            f"  • rediscps (Redis Operator)\n\n"
             f"[yellow]💡 Tip:[/yellow] Use these commands to verify:\n"
             f"  [cyan]kubectl get fncmclusters -n {state['setup']._namespace}[/cyan]\n"
-            f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]",
+            f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]\n"
+            f"  [cyan]kubectl get modelgateway,rediscps -n {state['setup']._namespace}[/cyan]",
             title="[bold red]❌ Deployment Not Found[/bold red]",
             border_style="red",
             padding=(1, 2),
             expand=False,
         ))
         state["logger"].error(
-            f"No FNCMCluster or CCXAIServices CR found in namespace {state['setup']._namespace}")
+            f"No FNCMCluster, CCXAIServices, Model Gateway or Redis CR found in namespace "
+            f"{state['setup']._namespace}")
         exit(1)
 
     # Run deployment upgrade

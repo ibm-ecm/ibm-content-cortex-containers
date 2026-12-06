@@ -872,74 +872,251 @@ def _get_requests_verify() -> "bool | str":
 # ---------------------------------------------------------------------------
 
 _STATE_SECRET_NAME = "model-gateway-cli-state"
+_PROVIDERS_SECRET_NAME = "ibm-providers-config-secret"
+_SECRET_MODES = ("apply", "yaml", "none")
 
 
-def _get_state_namespace() -> str:
-    """Return the configured namespace for cluster state sync, or empty string."""
-    return get_config_value("namespace")
+# ---------------------------------------------------------------------------
+# Opt-in Secret output
+#
+# The CLI never writes a Secret to the cluster on its own.  For each Secret it
+# can produce (CLI state backup, providers config) the user chooses:
+#   apply — create/update it in the cluster with kubectl
+#   yaml  — write a manifest file to review and `kubectl apply` themselves
+#   none  — do nothing
+# ---------------------------------------------------------------------------
 
 
-def _sync_state_to_cluster(s: dict[str, Any]) -> None:
-    """Best-effort: write state.json into a Kubernetes Secret in the configured namespace.
-
-    Uses kubectl apply with a Secret manifest so the operation is idempotent.
-    Failures are logged as warnings only — local state is always the primary store.
-    """
-    import base64
-    import subprocess
-
-    namespace = _get_state_namespace()
-    if not namespace:
-        return
-
-    # Strip notes array — it's large and not needed for cluster state recovery.
-    state_for_cluster = {k: v for k, v in s.items() if k != "notes"}
-    encoded = base64.b64encode(json.dumps(state_for_cluster, indent=2).encode()).decode()
-
-    manifest = json.dumps({
-        "apiVersion": "v1",
-        "kind": "Secret",
-        "metadata": {
-            "name": _STATE_SECRET_NAME,
-            "namespace": namespace,
-            "labels": {"app.kubernetes.io/managed-by": "model-gateway-cli"},
-        },
-        "type": "Opaque",
-        "data": {"state.json": encoded},
-    })
-
-    result = subprocess.run(
-        ["kubectl", "apply", "-f", "-"],
-        input=manifest,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode == 0:
-        logger.info("State synced to cluster secret %s/%s", namespace, _STATE_SECRET_NAME)
-    else:
-        logger.warning(
-            "Could not sync state to cluster (non-fatal): %s", result.stderr.strip()
-        )
-
-
-def _restore_state_from_cluster() -> dict[str, Any]:
-    """Try to fetch state.json from the cluster Secret; return empty dict on any failure."""
-    import base64
-    import subprocess
-
-    namespace = _get_state_namespace()
-    if not namespace:
+def _load_silent_cfg() -> dict[str, Any]:
+    """Return the silent-install TOML as a dict, or {} if absent/unreadable."""
+    try:
+        import toml as _toml
+        path = os.path.join("silent_config", "silent_install_modelgateway.toml")
+        return _toml.load(path) if os.path.exists(path) else {}
+    except Exception:
         return {}
 
-    result = subprocess.run(
-        [
-            "kubectl", "get", "secret", _STATE_SECRET_NAME,
-            "-n", namespace,
-            "-o", "jsonpath={.data.state\\.json}",
-        ],
-        capture_output=True,
-        text=True,
+
+def _normalise_secret_mode(value: Any, default: str) -> str:
+    """Validate a mode string from the TOML; warn and use *default* if invalid."""
+    if value is None or str(value).strip() == "":
+        return default
+    mode = str(value).strip().lower()
+    if mode in _SECRET_MODES:
+        return mode
+    _warn(f"Unknown secret mode '{value}' (expected one of: {', '.join(_SECRET_MODES)}) — using '{default}'.")
+    return default
+
+
+def _patch_secret_mode_from_cfg(cfg: dict[str, Any], default: str) -> str:
+    """Resolve the providers-secret mode from PATCH_SECRET_MODE or legacy PATCH_SECRET.
+
+    PATCH_SECRET_MODE wins when set.  Otherwise the legacy boolean PATCH_SECRET = true
+    means "apply"; anything else falls back to *default*.
+    """
+    raw = cfg.get("PATCH_SECRET_MODE") or cfg.get("patch_secret_mode")
+    if raw:
+        return _normalise_secret_mode(raw, default)
+    legacy = str(cfg.get("PATCH_SECRET") or cfg.get("patch_secret") or "false").lower()
+    return "apply" if legacy in ("true", "1", "yes") else default
+
+
+def _prompt_secret_mode(subject: str, secret_name: str, allow_skip: bool = True) -> str:
+    """Ask the user how to handle a Secret.  Returns 'apply', 'yaml' or 'none'."""
+    choices = [
+        questionary.Choice("Write a YAML file I can review and apply myself", value="yaml"),
+        questionary.Choice("Create it in the cluster now (kubectl apply)", value="apply"),
+    ]
+    if allow_skip:
+        choices.append(questionary.Choice("Skip", value="none"))
+    answer = questionary.select(
+        f"{subject}: how should the {secret_name} Secret be handled?",
+        choices=choices,
+        style=_Q_STYLE,
+    ).ask()
+    return answer or "none"
+
+
+def _is_placeholder(value: Any) -> bool:
+    """True for empty values and the unfilled '<Required>' template placeholder."""
+    return str(value or "").strip() in ("", "<Required>", "<required>")
+
+
+def _resolve_namespace(cli_namespace: str, cfg: dict[str, Any]) -> str:
+    """Namespace from --namespace, then the silent TOML, then saved config, else ''.
+
+    An unfilled '<Required>' placeholder in the TOML counts as missing.
+    """
+    for candidate in (
+        cli_namespace,
+        cfg.get("NAMESPACE") or cfg.get("namespace"),
+        get_config_value("namespace"),
+    ):
+        if not _is_placeholder(candidate):
+            return str(candidate).strip()
+    return ""
+
+
+def _finalize_secret_mode(mode: str, namespace: str, silent: bool) -> "tuple[str, str]":
+    """'apply' needs a namespace.  Prompt for it (interactive) or fall back to 'yaml'."""
+    if mode != "apply" or namespace:
+        return mode, namespace
+    if not silent:
+        namespace = questionary.text("Kubernetes namespace:", style=_Q_STYLE).ask() or ""
+        if namespace:
+            return mode, namespace
+    _warn("No namespace available to apply the Secret — writing a YAML file instead.")
+    return "yaml", ""
+
+
+def _build_secret_manifest(
+    name: str,
+    namespace: str,
+    string_data: "dict[str, str]",
+    labels: "dict[str, str] | None" = None,
+) -> "dict[str, Any]":
+    """Build an Opaque Secret manifest.  The namespace is omitted when unknown."""
+    metadata: dict[str, Any] = {"name": name}
+    if namespace:
+        metadata["namespace"] = namespace
+    if labels:
+        metadata["labels"] = labels
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": metadata,
+        "type": "Opaque",
+        "stringData": string_data,
+    }
+
+
+def _manifest_to_yaml(manifest: "dict[str, Any]") -> str:
+    """Serialise a manifest to YAML, using literal blocks for multi-line strings."""
+    import yaml
+
+    class _Dumper(yaml.SafeDumper):
+        pass
+
+    def _str_repr(dumper: Any, data: str) -> Any:
+        return dumper.represent_scalar(
+            "tag:yaml.org,2002:str", data, style="|" if "\n" in data else None
+        )
+
+    _Dumper.add_representer(str, _str_repr)
+    return yaml.dump(manifest, Dumper=_Dumper, sort_keys=False, default_flow_style=False)
+
+
+def _write_secret_yaml(manifest: "dict[str, Any]", path: Path) -> Path:
+    """Write the manifest to *path* with mode 0600 (it contains credentials)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(_manifest_to_yaml(manifest))
+    os.chmod(path, 0o600)  # O_CREAT mode is ignored when the file already exists
+    return path
+
+
+def _apply_secret_manifest(manifest: "dict[str, Any]") -> bool:
+    """Create the Secret, or merge-patch it if it already exists.
+
+    Deliberately avoids ``kubectl apply``: client-side apply copies the full
+    manifest, including API keys, into a plaintext last-applied-configuration
+    annotation on the Secret.  Returns True on success; warns and returns False otherwise.
+    """
+    name = manifest["metadata"]["name"]
+    namespace = manifest["metadata"].get("namespace", "")
+    try:
+        result = subprocess.run(
+            ["kubectl", "create", "-f", "-"],
+            input=json.dumps(manifest),
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0 and "AlreadyExists" in result.stderr:
+            result = subprocess.run(
+                [
+                    "kubectl", "patch", "secret", name,
+                    "-n", namespace,
+                    "--type=merge",
+                    "-p", json.dumps({"stringData": manifest["stringData"]}),
+                ],
+                capture_output=True,
+                text=True,
+            )
+    except FileNotFoundError:
+        _warn("kubectl was not found on PATH.")
+        return False
+    if result.returncode != 0:
+        _warn(f"kubectl failed: {result.stderr.strip()}")
+        return False
+    return True
+
+
+def _deliver_secret(manifest: "dict[str, Any]", mode: str, out_path: Path) -> None:
+    """Apply the Secret, write it to a YAML file, or skip, according to *mode*."""
+    name = manifest["metadata"]["name"]
+    namespace = manifest["metadata"].get("namespace", "")
+
+    if mode == "none":
+        _info(f"Skipped Secret {name}.")
+        return
+
+    if mode == "apply":
+        if _apply_secret_manifest(manifest):
+            _ok(f"Secret [accent]{name}[/accent] applied in namespace [accent]{namespace}[/accent]")
+            return
+        _warn("Could not apply the Secret — writing a YAML file instead.")
+
+    path = _write_secret_yaml(manifest, out_path)
+    _ok(f"Secret manifest [accent]{name}[/accent] written to [accent]{path}[/accent]")
+    ns_hint = "" if namespace else " -n <namespace>"
+    # --server-side avoids kubectl's plaintext last-applied-configuration annotation.
+    _info(f"Apply it with:  kubectl apply --server-side -f {path}{ns_hint}")
+    _warn("This file contains API keys — keep it private and do not commit it.")
+
+
+def _handle_state_secret(mode: str, namespace: str) -> None:
+    """Back up state.json as the model-gateway-cli-state Secret, per *mode*."""
+    if mode == "none":
+        _info(f"Skipped Secret {_STATE_SECRET_NAME}.")
+        return
+    if not STATE_FILE.exists():
+        _warn(f"No state file at {STATE_FILE} — nothing to back up.")
+        return
+    # Strip the notes array — it's large and not needed for recovery.
+    backup = {k: v for k, v in read_state().items() if k != "notes"}
+    manifest = _build_secret_manifest(
+        _STATE_SECRET_NAME,
+        namespace,
+        {"state.json": json.dumps(backup, indent=2)},
+        labels={"app.kubernetes.io/managed-by": "model-gateway-cli"},
     )
+    _deliver_secret(manifest, mode, MGW_DIR / f"{_STATE_SECRET_NAME}.yaml")
+
+
+def _restore_state_from_cluster(namespace: str) -> dict[str, Any]:
+    """Fetch state.json from the cluster Secret; return {} on any failure.
+
+    Only used when the user explicitly asks for it (restore-state --from-secret).
+    """
+    import base64
+
+    if not namespace:
+        return {}
+    try:
+        result = subprocess.run(
+            [
+                "kubectl", "get", "secret", _STATE_SECRET_NAME,
+                "-n", namespace,
+                "-o", "jsonpath={.data.state\\.json}",
+            ],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        _warn("kubectl was not found on PATH.")
+        return {}
     if result.returncode != 0 or not result.stdout.strip():
         return {}
 
@@ -952,92 +1129,229 @@ def _restore_state_from_cluster() -> dict[str, Any]:
         return {}
 
 
+# state.json layout (schema_version 2):
+#
+#   {
+#     "schema_version": 2,
+#     "current_tenant": "<tenant uuid>",
+#     "tenants": {
+#       "<tenant uuid>": {"name": "...", "apikey": "...", "providers": {<name>: {...}}}
+#     }
+#   }
+#
+# The original single-tenant layout ({"tenant": {...}, "providers": {...}}) is
+# migrated in memory on every read and rewritten on the next write.
+
+_STATE_SCHEMA_VERSION = 2
+_UNSCOPED_TENANT = "unscoped"  # key for providers saved before any tenant is known
+
+
+def _new_tenant_entry() -> dict[str, Any]:
+    return {"name": "", "apikey": "", "providers": {}}
+
+
+def _migrate_state(raw: Any) -> dict[str, Any]:
+    """Return *raw* in the current schema, converting the legacy single-tenant layout."""
+    if not isinstance(raw, dict):
+        raw = {}
+    if isinstance(raw.get("tenants"), dict):
+        raw.setdefault("schema_version", _STATE_SCHEMA_VERSION)
+        raw.setdefault("current_tenant", "")
+        return raw
+
+    migrated: dict[str, Any] = {k: v for k, v in raw.items() if k not in ("tenant", "providers")}
+    migrated.update(schema_version=_STATE_SCHEMA_VERSION, current_tenant="", tenants={})
+    legacy_tenant = raw.get("tenant") or {}
+    legacy_providers = raw.get("providers") or {}
+    if legacy_tenant.get("uuid") or legacy_providers:
+        key = legacy_tenant.get("uuid") or _UNSCOPED_TENANT
+        migrated["tenants"][key] = {
+            "name": legacy_tenant.get("name", ""),
+            "apikey": legacy_tenant.get("apikey", ""),
+            "providers": legacy_providers,
+        }
+        migrated["current_tenant"] = key
+    return migrated
+
+
 def read_state() -> dict[str, Any]:
-    """Read the local state file; fall back to cluster Secret if local file is missing."""
+    """Read the local state file in the current schema; empty state if missing or unreadable."""
+    raw: Any = {}
     if STATE_FILE.exists():
         try:
-            return json.loads(STATE_FILE.read_text())
+            raw = json.loads(STATE_FILE.read_text())
         except (json.JSONDecodeError, OSError):
             logger.exception("Failed to read state file: %s", STATE_FILE)
-            return {}
+    return _migrate_state(raw)
 
-    # Local file missing — try to restore from cluster.
-    restored = _restore_state_from_cluster()
-    if restored:
-        # Persist locally so subsequent reads are fast.
-        try:
-            MGW_DIR.mkdir(parents=True, exist_ok=True)
-            STATE_FILE.write_text(json.dumps(restored, indent=2))
-            logger.info("Restored state written to %s", STATE_FILE)
-        except OSError:
-            pass  # Non-fatal — in-memory restored state is still returned.
-    return restored
+
+def _backup_legacy_state() -> None:
+    """Keep a one-time copy of a pre-multi-tenant state file before it is rewritten."""
+    backup = STATE_FILE.with_name(STATE_FILE.name + ".bak")
+    if not STATE_FILE.exists() or backup.exists():
+        return
+    try:
+        on_disk = json.loads(STATE_FILE.read_text())
+    except (json.JSONDecodeError, OSError):
+        return
+    if isinstance(on_disk, dict) and "tenants" not in on_disk and (
+        on_disk.get("tenant") or on_disk.get("providers")
+    ):
+        backup.write_bytes(STATE_FILE.read_bytes())
+        backup.chmod(0o600)
+        logger.info("Backed up legacy state file to %s", backup)
 
 
 def write_state(s: dict[str, Any]) -> None:
-    """Overwrite the local state file and sync to the cluster Secret."""
+    """Atomically overwrite the local state file (mode 0600); accepts either schema."""
+    s = _migrate_state(s)
+    tmp = STATE_FILE.with_name(STATE_FILE.name + ".tmp")
     try:
         MGW_DIR.mkdir(parents=True, exist_ok=True)
-        STATE_FILE.write_text(json.dumps(s, indent=2))
+        _backup_legacy_state()
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(json.dumps(s, indent=2))
+        os.chmod(tmp, 0o600)  # O_CREAT mode is ignored when the file already exists
+        os.replace(tmp, STATE_FILE)
     except OSError:
         logger.exception("Failed to write state file: %s", STATE_FILE)
         raise
-    # Best-effort cluster sync — never blocks or fails the caller.
-    _sync_state_to_cluster(s)
 
 
-def update_tenant_state(tenant_data: dict[str, Any]) -> None:
-    """Merge tenant data into the state file."""
+def _resolve_tenant_key(s: dict[str, Any], selector: "str | None" = None) -> str:
+    """Return the key of the tenant to act on, or "" if state holds no tenants.
+
+    Order: *selector* (or the --tenant option), then current_tenant, then the only
+    tenant if there is exactly one.  A selector is a tenant UUID or name; one that
+    matches nothing is an error rather than a silent fall-back to another tenant.
+    """
+    tenants: dict[str, Any] = s.get("tenants", {})
+    wanted = selector if selector is not None else (state.get("tenant_selector") or "")
+    if wanted:
+        if wanted in tenants:
+            return wanted
+        matches = [k for k, v in tenants.items() if v.get("name") == wanted]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            _err(
+                f"Several saved tenants are named [accent]{wanted}[/accent]: {', '.join(matches)}.\n"
+                "Use the tenant UUID instead."
+            )
+        known = ", ".join(f"{v.get('name') or '?'} ({k})" for k, v in tenants.items()) or "none"
+        _err(f"Tenant [accent]{wanted}[/accent] is not in {STATE_FILE}.\nSaved tenants: {known}")
+    current = s.get("current_tenant", "")
+    if current in tenants:
+        return current
+    if len(tenants) == 1:
+        return next(iter(tenants))
+    return ""
+
+
+def get_current_tenant(selector: "str | None" = None) -> dict[str, Any]:
+    """Return {uuid, name, apikey, providers} for the active tenant, or {} if none."""
     s = read_state()
-    s["tenant"] = {
-        "uuid": tenant_data.get("id") or tenant_data.get("uuid", ""),
-        "name": tenant_data.get("name", ""),
-        "apikey": tenant_data.get("apikey", ""),
+    key = _resolve_tenant_key(s, selector)
+    if not key:
+        return {}
+    entry = s["tenants"][key]
+    return {
+        "uuid": key,
+        "name": entry.get("name", ""),
+        "apikey": entry.get("apikey", ""),
+        "providers": entry.get("providers", {}),
     }
+
+
+def get_tenant_apikey(tenant_uuid: str) -> str:
+    """Return the saved API key for *tenant_uuid*, or ""."""
+    return read_state()["tenants"].get(tenant_uuid, {}).get("apikey", "")
+
+
+def get_tenant_providers(tenant_uuid: "str | None" = None) -> dict[str, Any]:
+    """Return the saved providers of *tenant_uuid* (default: the active tenant)."""
+    if tenant_uuid:
+        return read_state()["tenants"].get(tenant_uuid, {}).get("providers", {})
+    return get_current_tenant().get("providers", {})
+
+
+def update_tenant_state(tenant_data: dict[str, Any], make_current: bool = True) -> None:
+    """Add or update a tenant in the state file.
+
+    Existing providers are kept, and an empty ``apikey`` never erases a saved one
+    (the gateway only returns the key when a tenant or key is created).
+    """
+    s = read_state()
+    key = tenant_data.get("id") or tenant_data.get("uuid", "") or _UNSCOPED_TENANT
+    entry = s["tenants"].setdefault(key, _new_tenant_entry())
+    entry["name"] = tenant_data.get("name", entry.get("name", ""))
+    if tenant_data.get("apikey"):
+        entry["apikey"] = tenant_data["apikey"]
+    entry.setdefault("providers", {})
+    if make_current or not s.get("current_tenant"):
+        s["current_tenant"] = key
     write_state(s)
+
+
+def remove_tenant_state(tenant_uuid: str) -> bool:
+    """Forget *tenant_uuid*; return True if it was saved."""
+    s = read_state()
+    if tenant_uuid not in s["tenants"]:
+        return False
+    del s["tenants"][tenant_uuid]
+    if s.get("current_tenant") == tenant_uuid:
+        s["current_tenant"] = next(iter(s["tenants"]), "")
+    write_state(s)
+    return True
 
 
 def update_provider_state(
     name: str,
     provider_data: dict[str, Any],
     models: "list[dict[str, Any]] | None" = None,
+    tenant_uuid: "str | None" = None,
 ) -> None:
-    """Merge a provider entry into the state file.
+    """Merge a provider entry into a tenant's providers in the state file.
 
     Args:
-        name: Provider name (key in state["providers"]).
+        name: Provider name (key in the tenant's "providers").
         provider_data: Raw provider response from the MG API (must contain uuid/type).
         models: Optional list of model param dicts to persist alongside the provider.
             Each entry may contain: id, default, max_completion_tokens, temperature,
             timeout, context_window_token_limit.  Used by patch-secret to avoid
             hardcoded defaults and to resolve active_llm in silent mode.
+        tenant_uuid: Tenant that owns the provider (default: the active tenant).
     """
     s = read_state()
-    providers = s.setdefault("providers", {})
-    entry: dict[str, Any] = {
+    key = tenant_uuid or _resolve_tenant_key(s)
+    if not key:
+        key = _UNSCOPED_TENANT
+        s["current_tenant"] = key
+    entry = s["tenants"].setdefault(key, _new_tenant_entry())
+    provider: dict[str, Any] = {
         "uuid": provider_data.get("uuid", ""),
         "type": provider_data.get("type", ""),
     }
     if models is not None:
-        entry["models"] = models
-    providers[name] = entry
+        provider["models"] = models
+    entry.setdefault("providers", {})[name] = provider
     write_state(s)
 
 
 def remove_provider_state(uuid: str) -> None:
-    """Remove a provider from the state file by UUID."""
+    """Remove a provider from the state file by UUID (provider UUIDs are global)."""
     s = read_state()
-    providers = s.get("providers", {})
-    to_remove = [k for k, v in providers.items() if v.get("uuid") == uuid]
-    for k in to_remove:
-        del providers[k]
-    s["providers"] = providers
+    for entry in s["tenants"].values():
+        providers = entry.get("providers", {})
+        for k in [k for k, v in providers.items() if v.get("uuid") == uuid]:
+            del providers[k]
     write_state(s)
 
 
 def get_provider_uuid_from_state(name: str) -> Optional[str]:
-    """Look up a provider UUID by name from the state file."""
-    return read_state().get("providers", {}).get(name, {}).get("uuid")
+    """Look up a provider UUID by name for the active tenant."""
+    return get_tenant_providers().get(name, {}).get("uuid")
 
 
 # ---------------------------------------------------------------------------
@@ -1100,7 +1414,7 @@ def _tenant_client() -> GatewayClient:
         )
 
     # Prefer the tenant-scoped API key when available.
-    tenant_apikey: str = read_state().get("tenant", {}).get("apikey", "")
+    tenant_apikey: str = get_current_tenant().get("apikey", "")
     if tenant_apikey:
         logger.debug("Tenant client: using tenant API key from state file")
         return GatewayClient(
@@ -1305,6 +1619,20 @@ def main(
             rich_help_panel="Connection",
         ),
     ] = None,
+    tenant: Annotated[
+        Optional[str],
+        typer.Option(
+            "--tenant",
+            envvar="MGW_TENANT",
+            metavar="TENANT",
+            help=(
+                "Tenant name or UUID from the saved state to act on. "
+                "Defaults to the active tenant (see 'tenant use')."
+            ),
+            rich_help_panel="Connection",
+            show_default=False,
+        ),
+    ] = None,
     silent: Annotated[
         bool,
         typer.Option(
@@ -1316,6 +1644,8 @@ def main(
 ) -> None:
     """[bold cyan]Model Gateway CLI[/bold cyan] — manage tenants, providers, and models."""
     logger.info(f"executing command '{ctx.invoked_subcommand}'")
+    # Reset on every invocation: `state` is module-level and outlives a single command.
+    state["tenant_selector"] = tenant or ""
 
     if silent:
         state["silent"] = True
@@ -1415,8 +1745,9 @@ def main(
     state["output"] = output
 
     # Commands that don't interact with the gateway don't need a URL or token.
-    # patch-secret validates the URL itself after reading state.
-    if ctx.invoked_subcommand in ("config", "logout", "patch-secret"):
+    # patch-secret validates the URL itself after reading state; state-secret only
+    # reads the local state file.
+    if ctx.invoked_subcommand in ("config", "logout", "patch-secret", "state-secret"):
         return
 
     # During shell tab-completion, Typer sets resilient_parsing=True.
@@ -1837,10 +2168,7 @@ def tenant_delete(
         with _spinner(f"Deleting tenant {uuid}..."):
             client.delete(f"/v1/admin/tenants/{uuid}")
         _ok(f"Tenant [uuid]{uuid}[/uuid] deleted")
-        s = read_state()
-        if s.get("tenant", {}).get("uuid") == uuid:
-            s.pop("tenant", None)
-            write_state(s)
+        if remove_tenant_state(uuid):
             _info(f"State file updated: {STATE_FILE}")
     except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
         _handle_request_errors(exc, state["base_url"])
@@ -2291,6 +2619,43 @@ def tenant_update(
 
 
 # ---------------------------------------------------------------------------
+# tenant selection (local state only — no gateway call)
+# ---------------------------------------------------------------------------
+
+
+@tenant_app.command("saved")
+def tenant_saved() -> None:
+    """List the tenants saved in state.json and show which one is active."""
+    s = read_state()
+    rows = [
+        {
+            "active": "*" if k == s.get("current_tenant") else "",
+            "uuid": k,
+            "name": v.get("name", ""),
+            "apikey": _mask(v.get("apikey", "")) if v.get("apikey") else "(none)",
+            "providers": ", ".join(v.get("providers", {})) or "-",
+        }
+        for k, v in s["tenants"].items()
+    ]
+    if not rows:
+        _warn(f"No tenants saved in {STATE_FILE}. Run [italic]provision[/italic] first.")
+        return
+    _print_output(rows, state["output"])
+
+
+@tenant_app.command("use")
+def tenant_use(
+    tenant: Annotated[str, typer.Argument(help="Tenant name or UUID from the saved state")],
+) -> None:
+    """Make a saved tenant the active one for provider, model and patch-secret commands."""
+    s = read_state()
+    key = _resolve_tenant_key(s, tenant)
+    s["current_tenant"] = key
+    write_state(s)
+    _ok(f"Active tenant: [accent]{s['tenants'][key].get('name') or key}[/accent]  [uuid]{key}[/uuid]")
+
+
+# ---------------------------------------------------------------------------
 # tenant apikey commands (admin)
 # ---------------------------------------------------------------------------
 
@@ -2332,12 +2697,19 @@ def tenant_apikey_create(
         if isinstance(result, dict):
             apikey_value = result.get("apikey", "") or result.get("key", "")
         if apikey_value:
-            s = read_state()
-            tenant_entry = s.setdefault("tenant", {})
-            tenant_entry["uuid"] = tenant_entry.get("uuid") or uuid
-            tenant_entry["apikey"] = apikey_value
-            write_state(s)
-            _info(f"Tenant API key saved to {STATE_FILE} — provider/model commands are now ready.")
+            known = read_state()["tenants"].get(uuid, {})
+            # Don't switch the active tenant just because a key was minted for another one.
+            update_tenant_state(
+                {"id": uuid, "name": known.get("name", ""), "apikey": apikey_value},
+                make_current=False,
+            )
+            if get_current_tenant().get("uuid") == uuid:
+                _info(f"Tenant API key saved to {STATE_FILE} — provider/model commands are now ready.")
+            else:
+                _info(
+                    f"Tenant API key saved to {STATE_FILE}. It is not the active tenant — "
+                    f"run [italic]tenant use {uuid}[/italic] or pass [accent]--tenant {uuid}[/accent]."
+                )
     except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
         _handle_request_errors(exc, state["base_url"])
 
@@ -2420,6 +2792,23 @@ def model_update(
         _err("Provide at least --alias or --description.")
     try:
         client = _tenant_client()
+
+        # The gateway PATCH rejects a body without the upstream model id, so an
+        # alias-only or description-only update fails.  Resolve the id first.
+        with _spinner(f"Fetching models for provider {provider_uuid}..."):
+            models_result = client.get(f"/v1/providers/{provider_uuid}/models")
+
+        rows = models_result.get("data", models_result) if isinstance(models_result, dict) else models_result
+        if isinstance(rows, dict):
+            rows = [rows]
+        model_id = next(
+            (m.get("id") or "" for m in rows or [] if isinstance(m, dict) and m.get("uuid") == model_uuid),
+            "",
+        )
+        if not model_id:
+            _err(f"Could not retrieve upstream model ID for {model_uuid}.")
+        payload["id"] = model_id
+
         with _spinner(f"Updating model {model_uuid}..."):
             result = client.patch(f"/v1/providers/{provider_uuid}/models/{model_uuid}", payload)
         _ok(f"Model [uuid]{model_uuid}[/uuid] updated")
@@ -3015,19 +3404,143 @@ def cmd_usage(
 # ---------------------------------------------------------------------------
 
 
-@app.command("restore-state")
-def cmd_restore_state() -> None:
-    """Rebuild .mgw/state.json from the live gateway after it has been wiped.
+@app.command("state-secret")
+def cmd_state_secret(
+    namespace: Annotated[
+        Optional[str],
+        typer.Option(
+            "--namespace", "-n",
+            metavar="NAMESPACE",
+            help="Kubernetes namespace for the Secret.",
+            show_default=False,
+        ),
+    ] = None,
+    mode: Annotated[
+        Optional[str],
+        typer.Option(
+            "--mode",
+            metavar="apply|yaml",
+            help=(
+                "apply: create the Secret in the cluster.  "
+                "yaml: write a manifest you can review and apply yourself.  "
+                "Prompted when omitted (silent mode: STATE_SECRET_MODE in the TOML, default yaml)."
+            ),
+            show_default=False,
+        ),
+    ] = None,
+    output_file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--output-file", "-o",
+            metavar="PATH",
+            help="Where to write the manifest in yaml mode (default: .mgw/model-gateway-cli-state.yaml).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """Back up .mgw/state.json as the model-gateway-cli-state Secret.
 
-    Fetches tenants and providers from the gateway, prompts you to select the
-    active tenant and paste its API key (the gateway never re-exposes keys after
-    creation — retrieve it from [italic]ibm-providers-config-secret[/italic] in
-    Kubernetes).
+    The backup holds the tenant API key, which the gateway never shows again.
+    Nothing is written to the cluster unless you choose [accent]--mode apply[/accent].
+    Use [accent]--mode yaml[/accent] to get a manifest to review and apply yourself.
+
+    Recover it later with [italic]restore-state --from-secret[/italic].
 
     \b
-    Example:
-      model-gateway.py restore-state
+    Examples:
+      model-gateway.py state-secret --mode yaml
+      model-gateway.py state-secret --namespace ccx-prod --mode apply
     """
+    silent = bool(state.get("silent"))
+    cfg = _load_silent_cfg() if silent else {}
+    if mode is not None:
+        mode = mode.strip().lower()
+        if mode not in ("apply", "yaml"):
+            _err("--mode must be 'apply' or 'yaml'.")
+    elif silent:
+        mode = _normalise_secret_mode(
+            cfg.get("STATE_SECRET_MODE") or cfg.get("state_secret_mode"), default="yaml"
+        )
+    else:
+        mode = _prompt_secret_mode("state-secret", _STATE_SECRET_NAME, allow_skip=False)
+
+    if not STATE_FILE.exists():
+        _err(
+            f"No state file at {STATE_FILE}.\n"
+            "Run [italic]model-gateway.py provision[/italic] first."
+        )
+
+    ns = _resolve_namespace(namespace or "", cfg)
+    mode, ns = _finalize_secret_mode(mode, ns, silent)
+    if mode == "none":
+        return
+
+    backup = {k: v for k, v in read_state().items() if k != "notes"}
+    manifest = _build_secret_manifest(
+        _STATE_SECRET_NAME,
+        ns,
+        {"state.json": json.dumps(backup, indent=2)},
+        labels={"app.kubernetes.io/managed-by": "model-gateway-cli"},
+    )
+    _deliver_secret(manifest, mode, output_file or (MGW_DIR / f"{_STATE_SECRET_NAME}.yaml"))
+
+
+@app.command("restore-state")
+def cmd_restore_state(
+    from_secret: Annotated[
+        bool,
+        typer.Option(
+            "--from-secret",
+            help=(
+                f"Restore state.json from the {_STATE_SECRET_NAME} Secret in the cluster "
+                "instead of rebuilding it from the gateway."
+            ),
+        ),
+    ] = False,
+    namespace: Annotated[
+        Optional[str],
+        typer.Option(
+            "--namespace", "-n",
+            metavar="NAMESPACE",
+            help="Namespace holding the Secret (with --from-secret).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """Rebuild .mgw/state.json after it has been wiped.
+
+    By default, fetches tenants and providers from the gateway, prompts you to
+    select the active tenant and paste its API key (the gateway never re-exposes
+    keys after creation — retrieve it from [italic]ibm-providers-config-secret[/italic]
+    in Kubernetes).
+
+    With [accent]--from-secret[/accent], restores the file from the
+    [italic]model-gateway-cli-state[/italic] backup instead.
+
+    \b
+    Examples:
+      model-gateway.py restore-state
+      model-gateway.py restore-state --from-secret --namespace ccx-prod
+    """
+    if from_secret:
+        silent = bool(state.get("silent"))
+        ns = _resolve_namespace(namespace or "", _load_silent_cfg() if silent else {})
+        if not ns and not silent:
+            ns = questionary.text("Kubernetes namespace:", style=_Q_STYLE).ask() or ""
+        if not ns:
+            _err("A namespace is required: pass [accent]--namespace <ns>[/accent].")
+        with _spinner(f"Reading {_STATE_SECRET_NAME} from namespace {ns}..."):
+            restored = _restore_state_from_cluster(ns)
+        if not restored:
+            _err(
+                f"Could not read [accent]{_STATE_SECRET_NAME}[/accent] in namespace [accent]{ns}[/accent].\n"
+                "Check the namespace and your kubectl access, or run restore-state without "
+                "--from-secret to rebuild from the gateway."
+            )
+        write_state(restored)
+        _ok(f"State restored from [accent]{_STATE_SECRET_NAME}[/accent] to {STATE_FILE}")
+        return
+
     base_url = state["base_url"]
     requests_verify = state.get("requests_verify", True)
 
@@ -3137,14 +3650,14 @@ def cmd_restore_state() -> None:
                 providers_state[pname] = {"uuid": puuid, "type": ptype}
 
         # ── Step 4: write state.json ──────────────────────────────────────────
-        new_state: dict[str, Any] = {
-            "tenant": {
-                "uuid": tenant_uuid,
-                "name": tenant_name,
-                "apikey": tenant_apikey,
-            },
+        # Other tenants already in state are kept; only the restored one is replaced.
+        new_state = read_state()
+        new_state["tenants"][tenant_uuid] = {
+            "name": tenant_name,
+            "apikey": tenant_apikey,
             "providers": providers_state,
         }
+        new_state["current_tenant"] = tenant_uuid
         write_state(new_state)
 
         # ── Summary ───────────────────────────────────────────────────────────
@@ -3159,6 +3672,142 @@ def cmd_restore_state() -> None:
 
     except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
         _handle_request_errors(exc, state["base_url"])
+
+
+# ---------------------------------------------------------------------------
+# Silent-install TOML: tenant and provider tables
+#
+#   Single tenant (original):   TENANT_NAME + [PROVIDER_N]
+#   Multi-tenant:               [TENANT_N] (NAME) + [TENANT_N.PROVIDER_M]
+# ---------------------------------------------------------------------------
+
+
+def _numbered_tables(container: "dict[str, Any]", stem: str) -> "list[tuple[str, dict[str, Any]]]":
+    """Return [(key, table)] for stem_1, stem_2, ... stopping at the first gap."""
+    tables: list[tuple[str, dict[str, Any]]] = []
+    n = 1
+    while True:
+        key = f"{stem}_{n}"
+        table = container.get(key)
+        if not isinstance(table, dict) or not table:
+            return tables
+        tables.append((key, table))
+        n += 1
+
+
+def _silent_tenant_sections(config: "dict[str, Any]") -> "list[tuple[str, dict[str, Any]]]":
+    """The [TENANT_N] tables of the silent TOML, in order."""
+    return _numbered_tables(config, "TENANT")
+
+
+def _silent_provider_sections(container: "dict[str, Any]") -> "list[tuple[str, dict[str, Any]]]":
+    """The [PROVIDER_N] tables directly under *container* (the TOML root or a tenant table)."""
+    return _numbered_tables(container, "PROVIDER")
+
+
+def _silent_providers_for_tenant(config: "dict[str, Any]", tenant_name: str) -> "list[dict[str, Any]]":
+    """Provider tables the TOML defines for *tenant_name* (all of them in single-tenant files)."""
+    tenant_sections = _silent_tenant_sections(config)
+    if not tenant_sections:
+        return [s for _, s in _silent_provider_sections(config)]
+    for _, section in tenant_sections:
+        if (section.get("NAME") or section.get("name")) == tenant_name:
+            return [s for _, s in _silent_provider_sections(section)]
+    return []
+
+
+def _parse_silent_providers(container: "dict[str, Any]", prefix: str = "") -> "list[dict[str, Any]]":
+    """Validate and normalise the [PROVIDER_N] tables under *container*.
+
+    *prefix* (e.g. "TENANT_1.") is only used to label error messages.
+    """
+    parsed: list[dict[str, Any]] = []
+    # Gather providers
+    provider_num = 1
+    while True:
+        section_key = f"{prefix}PROVIDER_{provider_num}"
+        section = container.get(f"PROVIDER_{provider_num}", {})
+        if not section:
+            break
+        p_name = section.get("NAME") or section.get("name")
+        p_type = section.get("PROVIDER_TYPE") or section.get("provider_type") or section.get("TYPE") or section.get("type")
+        if not p_name:
+            show_error_panel(
+                _EI(
+                    "Configuration Error",
+                    f"\n[accent]{section_key}.NAME[/accent] is required under silent mode.\n"
+                )
+            )
+            raise typer.Exit(code=1)
+        if not p_type:
+            show_error_panel(
+                _EI(
+                    "Configuration Error",
+                    f"\n[accent]{section_key}.PROVIDER_TYPE[/accent] is required under silent mode.\n"
+                )
+            )
+            raise typer.Exit(code=1)
+
+        p_type = p_type.lower()
+        if p_type not in PROVIDER_TYPES:
+            show_error_panel(
+                _EI(
+                    "Configuration Error",
+                    f"\nUnknown provider type [accent]{p_type}[/accent] in [accent]{section_key}[/accent].\n"
+                    f"Supported: {', '.join(sorted(PROVIDER_TYPES.keys()))}\n"
+                )
+            )
+            raise typer.Exit(code=1)
+
+        p_desc = section.get("DESCRIPTION") or section.get("description") or ""
+
+        models_list = section.get("MODELS") or section.get("models") or []
+        parsed_models = []
+        for idx, m in enumerate(models_list):
+            m_id = m.get("ID") or m.get("id")
+            if not m_id:
+                show_error_panel(
+                    _EI(
+                        "Configuration Error",
+                        f"\nModel at index {idx} in [accent]{section_key}.MODELS[/accent] is missing required [accent]ID[/accent].\n"
+                    )
+                )
+                raise typer.Exit(code=1)
+            parsed_models.append({
+                "id": m_id,
+                "alias": m.get("ALIAS") or m.get("alias") or "",
+                "description": m.get("DESCRIPTION") or m.get("description") or "",
+                "default": str(m.get("DEFAULT") or m.get("default") or "false").lower() == "true",
+                "max_completion_tokens": int(m.get("MAX_COMPLETION_TOKENS") or m.get("max_completion_tokens") or 2048),
+                "temperature": float(m.get("TEMPERATURE") or m.get("temperature") or 0.7),
+                "timeout": int(m.get("TIMEOUT") or m.get("timeout") or 120),
+                "context_window_token_limit": int(m.get("CONTEXT_WINDOW_TOKEN_LIMIT") or m.get("context_window_token_limit") or 272000),
+            })
+
+        # Validate no duplicate DEFAULT=true within this provider's model list.
+        _provider_defaults = [m for m in parsed_models if m.get("default")]
+        if len(_provider_defaults) > 1:
+            show_error_panel(
+                _EI(
+                    "Configuration Error",
+                    f"\n[accent]{section_key}[/accent] has multiple models marked "
+                    f"[accent]DEFAULT = true[/accent]: "
+                    f"{', '.join(m['id'] for m in _provider_defaults)}.\n"
+                    "Only one model per provider can be marked as default.\n"
+                )
+            )
+            raise typer.Exit(code=1)
+
+        parsed.append({
+            "name": p_name,
+            "type": p_type,
+            "description": p_desc,
+            "models": parsed_models,
+            "raw_section": section
+        })
+        provider_num += 1
+    return parsed
+
 
 
 # ---------------------------------------------------------------------------
@@ -3179,8 +3828,8 @@ def provision() -> None:
     base_url = state["base_url"]
     requests_verify = state.get("requests_verify", True)
 
-    providers_to_provision = []
-    tenant_name = ""
+    # One entry per tenant to provision.  Interactive mode prompts for the name.
+    tenants_to_provision: list[dict[str, Any]] = [{"name": "", "providers": []}]
 
     if state.get("silent"):
         import toml
@@ -3207,24 +3856,40 @@ def provision() -> None:
             )
             raise typer.Exit(code=1)
 
+        # Tenants come from [TENANT_N] tables (multi-tenant) or, as before, from the
+        # top-level TENANT_NAME with [PROVIDER_N] tables (single tenant).
+        tenant_sections = _silent_tenant_sections(config)
+        if tenant_sections and config.get("PROVIDER_1"):
+            show_error_panel(
+                _EI(
+                    "Configuration Error",
+                    f"\nBoth [accent][TENANT_N][/accent] tables and a top-level "
+                    f"[accent][PROVIDER_1][/accent] are present in [accent]{silent_path}[/accent].\n"
+                    "Move the providers under their tenant (e.g. [accent][TENANT_1.PROVIDER_1][/accent]) "
+                    "or remove the [TENANT_N] tables.\n"
+                )
+            )
+            raise typer.Exit(code=1)
+
         # Check for unfilled <Required> placeholder values upfront before any API calls.
-        _required_fields = ["ADMIN_TOKEN", "URL", "NAMESPACE", "TENANT_NAME"]
+        _required_fields = ["ADMIN_TOKEN", "URL", "NAMESPACE"]
+        if not tenant_sections:
+            _required_fields.append("TENANT_NAME")
         _placeholder_fields = []
         for _f in _required_fields:
             _v = config.get(_f) or config.get(_f.lower()) or ""
-            if str(_v).strip() in ("<Required>", "<required>", ""):
+            if _is_placeholder(_v):
                 _placeholder_fields.append(_f)
+        for _k, _s in tenant_sections:
+            if _is_placeholder(_s.get("NAME") or _s.get("name")):
+                _placeholder_fields.append(f"{_k}.NAME")
         # Also check provider-level required fields
-        _pnum_chk = 1
-        while True:
-            _sec_chk = config.get(f"PROVIDER_{_pnum_chk}", {})
-            if not _sec_chk:
-                break
-            for _pf in ["NAME", "PROVIDER_TYPE"]:
-                _v = _sec_chk.get(_pf) or _sec_chk.get(_pf.lower()) or ""
-                if str(_v).strip() in ("<Required>", "<required>", ""):
-                    _placeholder_fields.append(f"PROVIDER_{_pnum_chk}.{_pf}")
-            _pnum_chk += 1
+        for _prefix, _container in [(f"{_k}.", _s) for _k, _s in tenant_sections] or [("", config)]:
+            for _label, _sec_chk in _silent_provider_sections(_container):
+                for _pf in ["NAME", "PROVIDER_TYPE"]:
+                    _v = _sec_chk.get(_pf) or _sec_chk.get(_pf.lower()) or ""
+                    if _is_placeholder(_v):
+                        _placeholder_fields.append(f"{_prefix}{_label}.{_pf}")
         if _placeholder_fields:
             show_error_panel(
                 _EI(
@@ -3242,101 +3907,71 @@ def provision() -> None:
         if admin_token:
             os.environ["ADMIN_TOKEN"] = admin_token
 
-        tenant_name = config.get("TENANT_NAME") or config.get("tenant_name")
-        if not tenant_name:
-            show_error_panel(
-                _EI(
-                    "Configuration Error",
-                    f"\n[accent]TENANT_NAME[/accent] is required in [accent]{silent_path}[/accent] under silent mode.\n"
+        if tenant_sections:
+            tenants_to_provision = [
+                {
+                    "name": _s.get("NAME") or _s.get("name"),
+                    "providers": _parse_silent_providers(_s, f"{_k}."),
+                }
+                for _k, _s in tenant_sections
+            ]
+            _names = [t["name"] for t in tenants_to_provision]
+            _dupes = sorted({n for n in _names if _names.count(n) > 1})
+            if _dupes:
+                show_error_panel(
+                    _EI(
+                        "Configuration Error",
+                        f"\nTenant name(s) used more than once in [accent]{silent_path}[/accent]: "
+                        f"{', '.join(_dupes)}.\n"
+                    )
                 )
+                raise typer.Exit(code=1)
+        else:
+            tenant_name = config.get("TENANT_NAME") or config.get("tenant_name")
+            if not tenant_name:
+                show_error_panel(
+                    _EI(
+                        "Configuration Error",
+                        f"\n[accent]TENANT_NAME[/accent] is required in [accent]{silent_path}[/accent] under silent mode.\n"
+                    )
+                )
+                raise typer.Exit(code=1)
+            tenants_to_provision = [
+                {"name": tenant_name, "providers": _parse_silent_providers(config)}
+            ]
+
+    # ── Provision each tenant, then handle the Secrets once ──────────────────
+    results: list[dict[str, str]] = []
+    for i, t in enumerate(tenants_to_provision, 1):
+        if len(tenants_to_provision) > 1:
+            console.rule(
+                f"[header]Tenant {i} of {len(tenants_to_provision)} — {t['name']}[/header]",
+                style="cyan",
             )
-            raise typer.Exit(code=1)
+        # Provider credentials from the TOML are exported to the environment while a
+        # tenant is provisioned.  Undo that afterwards so a provider that omits a key
+        # can never silently pick up another tenant's credential.
+        env_before = dict(os.environ)
+        try:
+            results.append(_run_provision(base_url, requests_verify, t["name"], t["providers"]))
+        finally:
+            for key in set(os.environ) - set(env_before):
+                del os.environ[key]
+            os.environ.update(env_before)
+    _provision_secrets(results)
 
-        # Gather providers
-        provider_num = 1
-        while True:
-            section_key = f"PROVIDER_{provider_num}"
-            section = config.get(section_key, {})
-            if not section:
-                break
-            p_name = section.get("NAME") or section.get("name")
-            p_type = section.get("PROVIDER_TYPE") or section.get("provider_type") or section.get("TYPE") or section.get("type")
-            if not p_name:
-                show_error_panel(
-                    _EI(
-                        "Configuration Error",
-                        f"\n[accent]{section_key}.NAME[/accent] is required under silent mode.\n"
-                    )
-                )
-                raise typer.Exit(code=1)
-            if not p_type:
-                show_error_panel(
-                    _EI(
-                        "Configuration Error",
-                        f"\n[accent]{section_key}.PROVIDER_TYPE[/accent] is required under silent mode.\n"
-                    )
-                )
-                raise typer.Exit(code=1)
-            
-            p_type = p_type.lower()
-            if p_type not in PROVIDER_TYPES:
-                show_error_panel(
-                    _EI(
-                        "Configuration Error",
-                        f"\nUnknown provider type [accent]{p_type}[/accent] in [accent]{section_key}[/accent].\n"
-                        f"Supported: {', '.join(sorted(PROVIDER_TYPES.keys()))}\n"
-                    )
-                )
-                raise typer.Exit(code=1)
 
-            p_desc = section.get("DESCRIPTION") or section.get("description") or ""
-            
-            models_list = section.get("MODELS") or section.get("models") or []
-            parsed_models = []
-            for idx, m in enumerate(models_list):
-                m_id = m.get("ID") or m.get("id")
-                if not m_id:
-                    show_error_panel(
-                        _EI(
-                            "Configuration Error",
-                            f"\nModel at index {idx} in [accent]{section_key}.MODELS[/accent] is missing required [accent]ID[/accent].\n"
-                        )
-                    )
-                    raise typer.Exit(code=1)
-                parsed_models.append({
-                    "id": m_id,
-                    "alias": m.get("ALIAS") or m.get("alias") or "",
-                    "description": m.get("DESCRIPTION") or m.get("description") or "",
-                    "default": str(m.get("DEFAULT") or m.get("default") or "false").lower() == "true",
-                    "max_completion_tokens": int(m.get("MAX_COMPLETION_TOKENS") or m.get("max_completion_tokens") or 2048),
-                    "temperature": float(m.get("TEMPERATURE") or m.get("temperature") or 0.7),
-                    "timeout": int(m.get("TIMEOUT") or m.get("timeout") or 120),
-                    "context_window_token_limit": int(m.get("CONTEXT_WINDOW_TOKEN_LIMIT") or m.get("context_window_token_limit") or 272000),
-                })
+def _run_provision(
+    base_url: str,
+    requests_verify: "bool | str",
+    tenant_name: str,
+    providers_to_provision: "list[dict[str, Any]]",
+) -> dict[str, str]:
+    """Create or reuse one tenant, then register its providers and models.
 
-            # Validate no duplicate DEFAULT=true within this provider's model list.
-            _provider_defaults = [m for m in parsed_models if m.get("default")]
-            if len(_provider_defaults) > 1:
-                show_error_panel(
-                    _EI(
-                        "Configuration Error",
-                        f"\n[accent]{section_key}[/accent] has multiple models marked "
-                        f"[accent]DEFAULT = true[/accent]: "
-                        f"{', '.join(m['id'] for m in _provider_defaults)}.\n"
-                        "Only one model per provider can be marked as default.\n"
-                    )
-                )
-                raise typer.Exit(code=1)
-
-            providers_to_provision.append({
-                "name": p_name,
-                "type": p_type,
-                "description": p_desc,
-                "models": parsed_models,
-                "raw_section": section
-            })
-            provider_num += 1
-
+    *tenant_name* is empty in interactive mode, where it is prompted for.
+    Returns the tenant's uuid, name and API key.
+    """
     # ── Header ───────────────────────────────────────────────────────────────
     console.print(
         Panel(
@@ -3401,7 +4036,7 @@ def provision() -> None:
             tenant_uuid = existing_tenant.get("id") or existing_tenant.get("uuid", "")
             # Gateway never re-exposes the apikey after creation — read from local state
             # BEFORE update_tenant_state() overwrites it with the gateway response.
-            saved_apikey = read_state().get("tenant", {}).get("apikey", "")
+            saved_apikey = get_tenant_apikey(tenant_uuid)
             tenant_apikey = existing_tenant.get("apikey", "") or saved_apikey
             # Preserve the apikey in the state update — inject it back so it isn't lost.
             if not existing_tenant.get("apikey") and tenant_apikey:
@@ -3537,7 +4172,10 @@ def provision() -> None:
                     f"Provider [accent]{p_name}[/accent] already exists"
                     f" — [uuid]{provider_uuid}[/uuid]  [muted](reusing)[/muted]"
                 )
-                update_provider_state(p_name, {"uuid": provider_uuid, "type": p_type}, models=p_info["models"])
+                update_provider_state(
+                    p_name, {"uuid": provider_uuid, "type": p_type},
+                    models=p_info["models"], tenant_uuid=tenant_uuid,
+                )
             else:
                 data = _resolve_provider_data(p_type)
                 payload: dict[str, Any] = {"name": p_name, "data": data}
@@ -3546,7 +4184,7 @@ def provision() -> None:
                 with _spinner(f"Creating provider '{p_name}'..."):
                     p_result = tenant_client.post(f"/v1/providers/{PROVIDER_TYPES[p_type]}", payload)
                 provider_uuid = p_result.get("uuid", "")
-                update_provider_state(p_name, p_result, models=p_info["models"])
+                update_provider_state(p_name, p_result, models=p_info["models"], tenant_uuid=tenant_uuid)
                 p_status = "created"
                 _ok(f"Provider [accent]{p_name}[/accent] ([muted]{p_type}[/muted])  [uuid]{provider_uuid}[/uuid]")
 
@@ -3623,37 +4261,106 @@ def provision() -> None:
             )
         )
 
-        # Auto-run patch-secret if PATCH_SECRET = true in the silent TOML.
-        if state.get("silent"):
-            try:
-                import toml as _toml
-                _sp = os.path.join("silent_config", "silent_install_modelgateway.toml")
-                _cfg = _toml.load(_sp) if os.path.exists(_sp) else {}
-                patch_secret_flag = str(_cfg.get("PATCH_SECRET") or _cfg.get("patch_secret") or "false").lower()
-            except Exception:
-                patch_secret_flag = "false"
+        return {"uuid": tenant_uuid, "name": tenant_name, "apikey": tenant_apikey}
 
-            if patch_secret_flag in ("true", "1", "yes"):
-                console.rule("[muted]Auto — Patch Secret[/muted]", style="dim cyan")
-                namespace = (
-                    _cfg.get("NAMESPACE") or _cfg.get("namespace")
-                    or get_config_value("namespace")
-                    or ""
-                )
-                if not namespace:
-                    _warn(
-                        "PATCH_SECRET = true but no NAMESPACE found in TOML — skipping patch-secret.\n"
-                        "Set [accent]NAMESPACE[/accent] in the TOML or run patch-secret manually."
-                    )
-                else:
-                    _patch_providers_config_secret(
-                        namespace=namespace,
-                        tenant_apikey=tenant_apikey,
-                        provider_names=list(read_state().get("providers", {}).keys()),
-                        base_url=state["base_url"],
-                        requests_verify=state.get("requests_verify", True),
-                    )
+    except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
+        _handle_request_errors(exc, state["base_url"])
 
+
+def _pick_patch_tenant(
+    results: "list[dict[str, str]]", cfg: "dict[str, Any]"
+) -> "dict[str, str] | None":
+    """Choose the one tenant whose providers go into ibm-providers-config-secret.
+
+    The secret holds a single active_llm and llms keys derived from provider names,
+    so it cannot represent several tenants.  PATCH_SECRET_TENANT (name or UUID) picks
+    one; with a single tenant no setting is needed.
+    """
+    wanted = cfg.get("PATCH_SECRET_TENANT") or cfg.get("patch_secret_tenant")
+    if not _is_placeholder(wanted):
+        for r in results:
+            if wanted in (r["name"], r["uuid"]):
+                return r
+        _warn(
+            f"PATCH_SECRET_TENANT '{wanted}' did not match a provisioned tenant "
+            f"({', '.join(r['name'] for r in results)}) — {_PROVIDERS_SECRET_NAME} was not generated."
+        )
+        return None
+    if len(results) == 1:
+        return results[0]
+    _warn(
+        f"{len(results)} tenants were provisioned, but {_PROVIDERS_SECRET_NAME} can describe only one. "
+        "Set PATCH_SECRET_TENANT in the TOML, or run  "
+        "model-gateway.py --silent --tenant <name> patch-secret --mode yaml"
+    )
+    return None
+
+
+def _provision_secrets(results: "list[dict[str, str]]") -> None:
+    """Handle the opt-in Secrets once, after every tenant has been provisioned.
+
+    Nothing is written to the cluster unless the user opts in.
+    """
+    silent = bool(state.get("silent"))
+    cfg = _load_silent_cfg() if silent else {}
+    secret_ns = _resolve_namespace("", cfg)
+
+    # CLI state backup (model-gateway-cli-state) — covers every saved tenant.
+    # Silent: STATE_SECRET_MODE = apply | yaml | none (default none).
+    if silent:
+        state_mode = _normalise_secret_mode(
+            cfg.get("STATE_SECRET_MODE") or cfg.get("state_secret_mode"), default="none"
+        )
+    else:
+        console.rule("[muted]CLI state backup[/muted]", style="dim cyan")
+        state_mode = _prompt_secret_mode("Back up the CLI state", _STATE_SECRET_NAME)
+    state_mode, state_ns = _finalize_secret_mode(state_mode, secret_ns, silent)
+    if state_mode == "none":
+        _info(
+            f"No cluster backup of {STATE_FILE.name} was made. To create one later, run:  "
+            "model-gateway.py state-secret --mode yaml"
+        )
+    else:
+        _handle_state_secret(state_mode, state_ns)
+
+    # Providers secret (ibm-providers-config-secret), silent mode only.
+    # PATCH_SECRET_MODE = apply | yaml | none; legacy PATCH_SECRET = true means apply.
+    # Interactive runs are pointed at the patch-secret command instead.
+    if not silent:
+        _info(
+            f"Next: run  model-gateway.py patch-secret  to generate {_PROVIDERS_SECRET_NAME} "
+            "(apply it, or write a YAML file to apply yourself)."
+        )
+        return
+
+    patch_mode = _patch_secret_mode_from_cfg(cfg, default="none")
+    if patch_mode == "none":
+        _info(
+            f"{_PROVIDERS_SECRET_NAME} was not generated. Run  "
+            "model-gateway.py --silent patch-secret --mode yaml  to produce it."
+        )
+        return
+    target = _pick_patch_tenant(results, cfg)
+    if target is None:
+        return
+    patch_mode, patch_ns = _finalize_secret_mode(patch_mode, secret_ns, silent)
+    if not patch_ns:
+        _warn(
+            "NAMESPACE is required to build the providers secret and was not found — "
+            "skipping. Set NAMESPACE in the TOML or run patch-secret manually."
+        )
+        return
+    console.rule("[muted]Auto — Providers Secret[/muted]", style="dim cyan")
+    try:
+        _patch_providers_config_secret(
+            namespace=patch_ns,
+            tenant_apikey=target["apikey"],
+            provider_names=list(get_tenant_providers(target["uuid"]).keys()),
+            tenant_uuid=target["uuid"],
+            base_url=state["base_url"],
+            requests_verify=state.get("requests_verify", True),
+            mode=patch_mode,
+        )
     except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
         _handle_request_errors(exc, state["base_url"])
 
@@ -3760,8 +4467,11 @@ def _patch_providers_config_secret(
     provider_names: "list[str]",
     base_url: str,
     requests_verify: "bool | str",
+    mode: str = "apply",
+    output_file: "Path | None" = None,
+    tenant_uuid: "str | None" = None,
 ) -> None:
-    """Build providers_config.json from the live Model Gateway and patch the secret.
+    """Build providers_config.json from the live Model Gateway and apply or export the secret.
 
     Iterates every provider in provider_names, fetches its registered model via
     /v1/providers/{uuid}/models, and merges all entries into the secret in a
@@ -3774,6 +4484,9 @@ def _patch_providers_config_secret(
         provider_names: List of provider names (from state) to patch in.
         base_url: Model Gateway base URL.
         requests_verify: requests SSL verify setting.
+        mode: 'apply' writes to the cluster, 'yaml' writes a manifest file, 'none' skips.
+        output_file: Destination for the manifest in 'yaml' mode (default ~/.mgw/).
+        tenant_uuid: Tenant whose providers are read from state (default: the active tenant).
 
     Raises:
         typer.Exit: On any unrecoverable error.
@@ -3787,7 +4500,7 @@ def _patch_providers_config_secret(
     )
 
     tenant_client = GatewayClient(base_url, tenant_apikey, requests_verify=requests_verify)
-    saved_providers = read_state().get("providers", {})
+    saved_providers = get_tenant_providers(tenant_uuid)
 
     # ── 1. Build new entries for every provider in state ─────────────────────
     new_entries: dict[str, Any] = {}
@@ -3836,20 +4549,25 @@ def _patch_providers_config_secret(
             )
 
     # ── 2. Read existing secret and merge ────────────────────────────────────
-    secret_name = "ibm-providers-config-secret"
+    # Read-only, so it is safe in every mode.  If the cluster can't be reached the
+    # generated config contains only the providers from state.
+    secret_name = _PROVIDERS_SECRET_NAME
 
     existing_llms: dict[str, Any] = {}
     existing_config: dict[str, Any] = {}
     with _spinner(f"Reading existing {secret_name} from namespace {namespace}..."):
-        get_result = subprocess.run(
-            [
-                "kubectl", "get", "secret", secret_name,
-                "-n", namespace,
-                "-o", "jsonpath={.data.providers_config\\.json}",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        try:
+            get_result = subprocess.run(
+                [
+                    "kubectl", "get", "secret", secret_name,
+                    "-n", namespace,
+                    "-o", "jsonpath={.data.providers_config\\.json}",
+                ],
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError:
+            get_result = subprocess.CompletedProcess([], 127, "", "kubectl not found")
 
     if get_result.returncode == 0 and get_result.stdout.strip():
         try:
@@ -3864,6 +4582,16 @@ def _patch_providers_config_secret(
             logger.warning("Could not parse existing secret — starting fresh: %s", exc)
     else:
         logger.info("No existing secret found — creating new one.")
+
+    # llms keys are derived from the provider name, so two tenants with a provider of
+    # the same name share a key.  Say so before one silently replaces the other.
+    for llm_key, new_entry in new_entries.items():
+        old_key = existing_llms.get(llm_key, {}).get("api_key")
+        if old_key and old_key != new_entry.get("api_key"):
+            _warn(
+                f"[accent]{llm_key}[/accent] in the existing secret uses a different API key "
+                "(another tenant?) and will be replaced."
+            )
 
     # Merge: add/overwrite all new entries; preserve any others already in secret.
     merged_llms = {**existing_llms, **new_entries}
@@ -3899,42 +4627,68 @@ def _patch_providers_config_secret(
     providers_config = {"active_llm": active_llm, "llms": merged_llms}
     providers_json = json.dumps(providers_config, indent=2)
 
-    # ── 4. Write back ────────────────────────────────────────────────────────
-    encoded = base64.b64encode(providers_json.encode()).decode()
-    patch_payload = json.dumps({
-        "data": {"providers_config.json": encoded}
-    })
+    # ── 4. Deliver: apply to the cluster, write a YAML file, or skip ─────────
+    for entry_info in written_model_ids:
+        _info(f"Model id resolved: [bold]{entry_info}[/bold]  (from GET /v1/providers/{{uuid}}/models)")
 
-    with _spinner(f"Patching {secret_name} in namespace {namespace}..."):
-        result = subprocess.run(
-            [
-                "kubectl", "patch", "secret", secret_name,
-                "-n", namespace,
-                "--type=merge",
-                "-p", patch_payload,
-            ],
-            capture_output=True,
-            text=True,
+    if mode == "none":
+        _info(f"Skipped Secret {secret_name}.")
+        return
+
+    if mode == "apply":
+        encoded = base64.b64encode(providers_json.encode()).decode()
+        patch_payload = json.dumps({
+            "data": {"providers_config.json": encoded}
+        })
+
+        with _spinner(f"Patching {secret_name} in namespace {namespace}..."):
+            result = subprocess.run(
+                [
+                    "kubectl", "patch", "secret", secret_name,
+                    "-n", namespace,
+                    "--type=merge",
+                    "-p", patch_payload,
+                ],
+                capture_output=True,
+                text=True,
+            )
+
+        if result.returncode != 0:
+            _err(
+                f"kubectl patch failed:\n{result.stderr.strip()}\n\n"
+                "Ensure kubectl is configured and you have write access to the namespace.\n"
+                "To get a manifest you can apply yourself, re-run with [accent]--mode yaml[/accent]."
+            )
+
+        logger.info(
+            "Patched %s in namespace %s with %d llm(s), active_llm=%s",
+            secret_name, namespace, len(merged_llms), active_llm,
         )
-
-    if result.returncode != 0:
-        _err(
-            f"kubectl patch failed:\n{result.stderr.strip()}\n\n"
-            "Ensure kubectl is configured and you have write access to the namespace."
+        _ok(
+            f"[accent]{secret_name}[/accent] patched in [accent]{namespace}[/accent]\n"
+            f"  active_llm : [bold]{active_llm}[/bold]\n"
+            f"  llms       : {', '.join(merged_llms.keys())}"
         )
+        _ok("Secret patched — Reasoning Service will pick up the new configuration automatically.")
+        return
 
+    # mode == "yaml"
+    manifest = _build_secret_manifest(
+        secret_name, namespace, {"providers_config.json": providers_json}
+    )
+    path = _write_secret_yaml(manifest, output_file or (MGW_DIR / f"{secret_name}.yaml"))
     logger.info(
-        "Patched %s in namespace %s with %d llm(s), active_llm=%s",
-        secret_name, namespace, len(merged_llms), active_llm,
+        "Wrote %s manifest to %s with %d llm(s), active_llm=%s",
+        secret_name, path, len(merged_llms), active_llm,
     )
     _ok(
-        f"[accent]{secret_name}[/accent] patched in [accent]{namespace}[/accent]\n"
+        f"Secret manifest [accent]{secret_name}[/accent] written to [accent]{path}[/accent]\n"
         f"  active_llm : [bold]{active_llm}[/bold]\n"
         f"  llms       : {', '.join(merged_llms.keys())}"
     )
-    for entry_info in written_model_ids:
-        _info(f"Model id written: [bold]{entry_info}[/bold]  (from GET /v1/providers/{{uuid}}/models)")
-    _ok("Secret patched — Reasoning Service will pick up the new configuration automatically.")
+    # --server-side avoids kubectl's plaintext last-applied-configuration annotation.
+    _info(f"Apply it with:  kubectl apply --server-side -f {path}")
+    _warn("This file contains API keys — keep it private and do not commit it.")
 
 
 @app.command("patch-secret")
@@ -3948,20 +4702,46 @@ def cmd_patch_secret(
             show_default=False,
         ),
     ] = None,
+    mode: Annotated[
+        Optional[str],
+        typer.Option(
+            "--mode",
+            metavar="apply|yaml",
+            help=(
+                "apply: patch the Secret in the cluster.  "
+                "yaml: write a manifest you can review and apply yourself.  "
+                "Prompted when omitted (silent mode: PATCH_SECRET_MODE in the TOML, default yaml)."
+            ),
+            show_default=False,
+        ),
+    ] = None,
+    output_file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--output-file", "-o",
+            metavar="PATH",
+            help="Where to write the manifest in yaml mode (default: .mgw/ibm-providers-config-secret.yaml).",
+            show_default=False,
+        ),
+    ] = None,
 ) -> None:
-    """Patch ibm-providers-config-secret with the correct Model Gateway model id.
+    """Build ibm-providers-config-secret and apply it, or write it as YAML.
 
     Reads the tenant API key and provider name from [italic]~/.mgw/state.json[/italic],
-    queries [italic]GET /v1/models[/italic] from the live Model Gateway to resolve
-    the real model id, then writes a valid [italic]providers_config.json[/italic]
-    directly into the Kubernetes secret.
+    queries [italic]GET /v1/providers/{uuid}/models[/italic] from the live Model Gateway
+    to resolve the real model id, then builds a valid [italic]providers_config.json[/italic].
+
+    With [accent]--mode apply[/accent] the Secret is patched in the cluster.  With
+    [accent]--mode yaml[/accent] a Secret manifest is written to a file instead, so you can
+    review it and run [italic]kubectl apply --server-side -f <file>[/italic] yourself.
 
     This fixes the [bold red]'model <name> not found'[/bold red] error that occurs
     when the secret contains the provider name instead of the gateway model id.
 
     \b
-    Example:
-      model-gateway.py patch-secret --namespace ccx-prod
+    Examples:
+      model-gateway.py patch-secret --namespace ccx-prod --mode apply
+      model-gateway.py patch-secret --namespace ccx-prod --mode yaml -o secret.yaml
     """
     base_url = state["base_url"]
     if not base_url:
@@ -3971,14 +4751,16 @@ def cmd_patch_secret(
     requests_verify = state.get("requests_verify", True)
 
     # ── Read tenant API key + all providers from state ────────────────────────
-    saved = read_state()
-    tenant_apikey: str = saved.get("tenant", {}).get("apikey", "")
-    providers_state: dict = saved.get("providers", {})
+    # patch-secret acts on exactly one tenant: --tenant, else the active one.
+    active = get_current_tenant()
+    tenant_apikey: str = active.get("apikey", "")
+    providers_state: dict = active.get("providers", {})
 
     if not tenant_apikey:
         _err(
             "No tenant API key found in state.\n"
-            "Run [italic]model-gateway.py provision[/italic] first to create a tenant."
+            "Run [italic]model-gateway.py provision[/italic] first to create a tenant"
+            " (or select one with [accent]--tenant[/accent] / [italic]tenant use[/italic])."
         )
 
     # In silent mode, merge any providers defined in the TOML that are not yet
@@ -3986,24 +4768,13 @@ def cmd_patch_secret(
     # re-runs patch-secret after adding a PROVIDER_N section without re-running
     # provision.  Providers already in state are left untouched.
     if state.get("silent"):
-        try:
-            import toml as _toml
-            _sp = os.path.join("silent_config", "silent_install_modelgateway.toml")
-            _cfg = _toml.load(_sp) if os.path.exists(_sp) else {}
-            _pnum = 1
-            while True:
-                _sec = _cfg.get(f"PROVIDER_{_pnum}", {})
-                if not _sec:
-                    break
-                _pname = _sec.get("NAME") or _sec.get("name")
-                if _pname and _pname not in providers_state:
-                    _warn(
-                        f"Provider [accent]{_pname}[/accent] is in the TOML but not in state — "
-                        "run [italic]--silent provision[/italic] first to register it with the gateway."
-                    )
-                _pnum += 1
-        except Exception:
-            pass
+        for _sec in _silent_providers_for_tenant(_load_silent_cfg(), active.get("name", "")):
+            _pname = _sec.get("NAME") or _sec.get("name")
+            if _pname and _pname not in providers_state:
+                _warn(
+                    f"Provider [accent]{_pname}[/accent] is in the TOML but not in state — "
+                    "run [italic]--silent provision[/italic] first to register it with the gateway."
+                )
 
     if not providers_state:
         _err(
@@ -4013,44 +4784,49 @@ def cmd_patch_secret(
 
     provider_names = list(providers_state.keys())
 
+    # ── Resolve mode ──────────────────────────────────────────────────────────
+    silent = bool(state.get("silent"))
+    cfg = _load_silent_cfg() if silent else {}
+    if mode is not None:
+        mode = mode.strip().lower()
+        if mode not in ("apply", "yaml"):
+            _err("--mode must be 'apply' or 'yaml'.")
+    elif silent:
+        # Never touch the cluster from a non-interactive run unless it was asked for.
+        mode = _patch_secret_mode_from_cfg(cfg, default="yaml")
+    else:
+        mode = _prompt_secret_mode("patch-secret", _PROVIDERS_SECRET_NAME, allow_skip=False)
+
     # ── Resolve namespace ─────────────────────────────────────────────────────
+    # --namespace, then the TOML, then saved config, then (interactive only) a prompt.
+    # Required in every mode: it is baked into each entry's in-cluster service URL
+    # and used to read the existing secret for the merge.
+    namespace = _resolve_namespace(namespace or "", cfg)
+    if not namespace and not silent:
+        namespace = questionary.text(
+            "Kubernetes namespace for ibm-providers-config-secret:",
+            style=_Q_STYLE,
+        ).ask()
+        if not namespace:
+            console.print("[warn]Aborted.[/warn]")
+            raise typer.Exit(0)
     if not namespace:
-        # In silent mode: read from TOML, then fall back to saved config value.
-        if state.get("silent"):
-            try:
-                import toml as _toml
-                silent_path = os.path.join("silent_config", "silent_install_modelgateway.toml")
-                _cfg = _toml.load(silent_path) if os.path.exists(silent_path) else {}
-            except Exception:
-                _cfg = {}
-            namespace = (
-                _cfg.get("NAMESPACE") or _cfg.get("namespace")
-                or get_config_value("namespace")
-                or ""
-            )
-            if not namespace:
-                _err(
-                    "Silent mode: namespace is required for patch-secret but was not found.\n"
-                    "Set [accent]NAMESPACE = \"<your-namespace>\"[/accent] in "
-                    "[accent]silent_config/silent_install_modelgateway.toml[/accent] "
-                    "or pass [accent]--namespace <ns>[/accent] on the command line."
-                )
-        else:
-            namespace = questionary.text(
-                "Kubernetes namespace for ibm-providers-config-secret:",
-                style=_Q_STYLE,
-            ).ask()
-            if not namespace:
-                console.print("[warn]Aborted.[/warn]")
-                raise typer.Exit(0)
+        _err(
+            "Silent mode: namespace is required for patch-secret but was not found.\n"
+            "Set [accent]NAMESPACE = \"<your-namespace>\"[/accent] in "
+            "[accent]silent_config/silent_install_modelgateway.toml[/accent] "
+            "or pass [accent]--namespace <ns>[/accent] on the command line."
+        )
 
     # ── Preview panel ─────────────────────────────────────────────────────────
     console.print(
         Panel(
+            f"[muted]Tenant        :[/muted]  [accent]{active.get('name') or active['uuid']}[/accent]\n"
             f"[muted]Tenant API key:[/muted]  [accent]{_mask(tenant_apikey)}[/accent]\n"
             f"[muted]Providers     :[/muted]  [accent]{', '.join(provider_names)}[/accent]\n"
             f"[muted]Namespace     :[/muted]  [accent]{namespace}[/accent]\n"
-            f"[muted]Secret        :[/muted]  [accent]ibm-providers-config-secret[/accent]",
+            f"[muted]Secret        :[/muted]  [accent]{_PROVIDERS_SECRET_NAME}[/accent]\n"
+            f"[muted]Mode          :[/muted]  [accent]{mode}[/accent]",
             title="[header]Patch Secret[/header]",
             border_style="cyan",
             padding=(0, 2),
@@ -4064,6 +4840,9 @@ def cmd_patch_secret(
             provider_names=provider_names,
             base_url=base_url,
             requests_verify=requests_verify,
+            mode=mode,
+            output_file=output_file,
+            tenant_uuid=active["uuid"],
         )
     except (GatewayError, requests.exceptions.SSLError, requests.exceptions.ConnectionError) as exc:
         _handle_request_errors(exc, base_url)

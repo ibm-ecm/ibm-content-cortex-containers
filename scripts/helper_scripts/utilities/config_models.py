@@ -72,21 +72,35 @@ class DeployOperatorConfig(BaseModel):
     )
     
     # Registry Authentication
-    ENTITLEMENT_KEY: str = Field(
+    ENTITLEMENT_KEY: Optional[str] = Field(
+        default=None,
         min_length=1,
-        description="IBM Entitlement Registry key",
+        description="IBM Entitlement Registry key (skipped when airgapped)",
         examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
     )
     
-    # Private Registry (Optional)
+    # Airgap (Optional)
+    AIRGAPPED: Optional[bool] = Field(
+        default=None,
+        description="Airgapped (offline) deployment. When true, set exactly one of PRIVATE_REGISTRY "
+                    "or MIRROR_CONFIG. When omitted, airgap is implied by either of them."
+    )
+
     PRIVATE_REGISTRY: bool = Field(
         default=False,
         description="Use private registry instead of IBM Entitlement Registry"
     )
+
+    MIRROR_CONFIG: bool = Field(
+        default=False,
+        description="Airgapped deployment where the cluster redirects image pulls to a mirror "
+                    "(ImageDigestMirrorSet). Requires images loaded with the path kept."
+    )
     
     PRIVATE_REGISTRY_URL: Optional[str] = Field(
         default=None,
-        description="Private registry URL with optional port and path",
+        description="Private registry URL with optional port and path. Also the registry your "
+                    "images are mirrored to when MIRROR_CONFIG is true.",
         examples=["registry.example.com:5000/fncm", "registry.example.com"]
     )
     
@@ -110,6 +124,14 @@ class DeployOperatorConfig(BaseModel):
     PRIVATE_REGISTRY_SSL_CRT_PATH: Optional[str] = Field(
         default=None,
         description="Path to private registry SSL certificate (PEM format)"
+    )
+
+    PRIVATE_REGISTRY_FLATTEN_PATH: Optional[bool] = Field(
+        default=None,
+        description="How the images were copied. "
+                    "true: images are at <registry>/<image-name>; false: source path is kept. "
+                    "Must match the value used when the images were loaded. "
+                    "When omitted, keep path (false) is used. Mirror always keeps the path."
     )
     
     # License Type
@@ -319,6 +341,53 @@ class DeployOperatorConfig(BaseModel):
         
         return v
     
+    @model_validator(mode='after')
+    def validate_mirror_config(self) -> 'DeployOperatorConfig':
+        """Validate the airgap switch, entitlement key and mirror configuration settings."""
+        if self.AIRGAPPED is False and (self.PRIVATE_REGISTRY or self.MIRROR_CONFIG):
+            raise PydanticCustomError(
+                'airgap_disabled_with_source',
+                'AIRGAPPED is false but PRIVATE_REGISTRY or MIRROR_CONFIG is true. '
+                'Set AIRGAPPED = true, or remove them for a connected deployment.',
+                {}
+            )
+        if self.AIRGAPPED and not (self.PRIVATE_REGISTRY or self.MIRROR_CONFIG):
+            raise PydanticCustomError(
+                'airgap_without_source',
+                'AIRGAPPED is true: set PRIVATE_REGISTRY = true or MIRROR_CONFIG = true.',
+                {}
+            )
+        if self.MIRROR_CONFIG:
+            if self.PRIVATE_REGISTRY:
+                raise PydanticCustomError(
+                    'mirror_and_private_registry',
+                    'MIRROR_CONFIG and PRIVATE_REGISTRY cannot both be true. Choose one image source.',
+                    {}
+                )
+            if self.PRIVATE_REGISTRY_FLATTEN_PATH:
+                raise PydanticCustomError(
+                    'mirror_requires_keep_path',
+                    'MIRROR_CONFIG only works when the image path was kept. '
+                    'Remove PRIVATE_REGISTRY_FLATTEN_PATH or set it to false.',
+                    {}
+                )
+            if not self.PRIVATE_REGISTRY_URL or any(
+                    p in self.PRIVATE_REGISTRY_URL for p in ('<RegistryURL>', '<Required>', 'CHANGEME')):
+                raise PydanticCustomError(
+                    'missing_mirror_registry_url',
+                    'PRIVATE_REGISTRY_URL is required when MIRROR_CONFIG is true '
+                    '(the registry your images are mirrored to).',
+                    {}
+                )
+        if not (self.MIRROR_CONFIG or self.PRIVATE_REGISTRY) and self.ENTITLEMENT_KEY is None:
+            raise PydanticCustomError(
+                'missing_entitlement_key',
+                'ENTITLEMENT_KEY is required unless the deployment is airgapped '
+                '(PRIVATE_REGISTRY or MIRROR_CONFIG)',
+                {}
+            )
+        return self
+
     @model_validator(mode='after')
     def validate_private_registry_config(self) -> 'DeployOperatorConfig':
         """Validate private registry configuration is complete when enabled."""
@@ -1122,6 +1191,12 @@ class LoadImagesConfig(BaseModel):
         description="Path to private registry SSL certificate (PEM format)"
     )
 
+    PRIVATE_REGISTRY_FLATTEN_PATH: bool = Field(
+        default=False,
+        description="true: copy images to <registry>/<image-name>; "
+                    "false: keep the source path under the registry"
+    )
+
     @model_validator(mode='after')
     def validate_registry_config(self) -> 'LoadImagesConfig':
         # Entitlement key must not be a placeholder
@@ -1252,7 +1327,7 @@ class UpgradeDeploymentConfig(BaseModel):
 
     APPLY_CR: bool = Field(
         default=True,
-        description="Scale down deployments to zero and apply the updated CR"
+        description="Apply the upgraded CRs to the cluster; false saves them for manual review and apply"
     )
 
     @field_validator('LICENSE')

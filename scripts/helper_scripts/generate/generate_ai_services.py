@@ -24,6 +24,7 @@ import os
 from logging import Logger
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import jinja2
 from rich.console import Console
@@ -34,7 +35,35 @@ from rich.text import Text
 from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.scalarstring import SingleQuotedScalarString
 
-from ..utilities.prerequisites_utilites import collect_visible_files, split_pem
+from ..utilities.prerequisites_utilites import (
+    collect_visible_files,
+    get_generated_trusted_cert_secret_names,
+    is_http_graphql_endpoint,
+    split_pem,
+)
+from .private_registry import RegistryConfig, apply_ai_services_registry
+
+DEFAULT_GRAPHQL_PATH = "/content-services-graphql/graphql"
+
+
+def normalize_graphql_endpoint(graphql_endpoint: str) -> str:
+    """Return the GraphQL URL to write into the AI Services integration ConfigMap.
+
+    The default Content-container path is appended unless the URL already ends in
+    ``/graphql``. A URL ending in ``/graphql`` (for example the traditional WAS
+    ``/content-services/graphql``) is already a complete endpoint and is left as-is.
+
+    Args:
+        graphql_endpoint: Value of GRAPHQL_ENDPOINT from the integration property file.
+
+    Returns:
+        The endpoint to use as ``graphql_url``; an empty string stays empty.
+    """
+    if not graphql_endpoint:
+        return graphql_endpoint
+    if graphql_endpoint.rstrip("/").endswith("/graphql"):
+        return graphql_endpoint.rstrip("/")
+    return graphql_endpoint.rstrip("/") + DEFAULT_GRAPHQL_PATH
 
 
 class GenerateAIServices:
@@ -58,7 +87,8 @@ class GenerateAIServices:
         egress_properties: Optional[Dict] = None,
         namespace: str = "",
         logger: Optional[Logger] = None,
-        console: Optional[Console] = None
+        console: Optional[Console] = None,
+        registry_config: Optional[RegistryConfig] = None
     ):
         """
         Initialize the AI Services artifact generator.
@@ -74,8 +104,10 @@ class GenerateAIServices:
             namespace: Kubernetes namespace for deployment
             logger: Optional logger instance
             console: Optional console instance
+            registry_config: Private registry settings; None keeps the default image locations
         """
         self._logger = logger
+        self._registry_config = registry_config
         self._console = console or Console()
         self._aiservices_properties = aiservices_properties
         self._deployment_properties = deployment_properties
@@ -93,7 +125,7 @@ class GenerateAIServices:
         self._integration_section = self._aiservices_integration_properties
 
         # Version from deployment properties
-        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.1")
+        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
         
         # Vault configuration
         self._vault_enabled = self._deployment_properties.get("VAULT_ENABLED", False)
@@ -178,6 +210,13 @@ class GenerateAIServices:
             self._logger.info(message)
         else:
             print(f"INFO: {message}")
+
+    def _log_warning(self, message: str):
+        """Log warning message if logger is available."""
+        if self._logger:
+            self._logger.warning(message)
+        else:
+            print(f"WARNING: {message}")
 
     def _log_error(self, message: str):
         """Log error message if logger is available."""
@@ -662,11 +701,11 @@ class GenerateAIServices:
             )
             shared_config['storage_configuration']['sc_slow_file_storage_classname'] = storage_class
 
-            # Set image repository if using private registry
-            if self._deployment_properties.get("PRIVATE_REGISTRY", False):
-                registry_url = self._deployment_properties.get("PRIVATE_REGISTRY_URL", "")
-                if registry_url:
-                    shared_config['sc_image_repository'] = registry_url
+            # Point images at the private registry (airgap) when one is configured
+            if self._registry_config:
+                self._log_info(
+                    "Applying private registry %s (%s) to the AI Services CR" % self._registry_config.summary())
+                apply_ai_services_registry(cr_data['spec'], self._registry_config)
 
             # Set deployment profile size
             profile_size = self._deployment_properties.get("DEPLOYMENT_PROFILE_SIZE", "small")
@@ -689,6 +728,17 @@ class GenerateAIServices:
                 shared_config['sc_ccx_license_model'] = "Premium"
             else:
                 shared_config['sc_ccx_license_model'] = "Essentials"
+
+            # Add the generated trusted-cert Secrets so the operator mounts them into the
+            # AI Services truststore. Required when AI Services is deployed without Content,
+            # because GenerateCR (which normally fills this list) does not run.
+            trusted_list = shared_config.get('trusted_certificate_list')
+            if trusted_list is None:
+                trusted_list = shared_config['trusted_certificate_list'] = []
+            for secret_name in get_generated_trusted_cert_secret_names(self._generate_folder):
+                if secret_name not in trusted_list:
+                    trusted_list.append(secret_name)
+                    self._log_info(f"Added '{secret_name}' to trusted_certificate_list")
 
             # When Content is deployed in the same namespace, use Content's root CA secret
             # so that AI Services trusts the same certificates (including the Navigator route cert).
@@ -918,6 +968,8 @@ class GenerateAIServices:
         Note:
             - If AI Services is deployed WITH Content (db_properties exist), returns 'content-root-ca'
             - If AI Services is deployed ALONE, generates 'ibm-graphql-ssl-secret' from graphql SSL folder
+            - If AI Services is deployed ALONE and GRAPHQL_ENDPOINT is http:// (non-SSL), returns None
+              so no graphql_cert_secret is written to the integration ConfigMap
         """
         try:
             # Check if Content is deployed (db_properties exist)
@@ -927,7 +979,12 @@ class GenerateAIServices:
                 # AI Services deployed WITH Content - use Content's root CA
                 self._log_info("Content deployment detected - using content-root-ca for GraphQL SSL")
                 return "content-root-ca"
-            
+
+            # Non-SSL GraphQL endpoint: no certificate is needed, so no secret is generated
+            if is_http_graphql_endpoint(self._integration_section):
+                self._log_info("GraphQL endpoint uses http:// - skipping GraphQL SSL secret generation")
+                return None
+
             # AI Services deployed ALONE - generate GraphQL SSL secret from graphql folder
             # Check if GraphQL SSL certificate folder exists
             if not self._graphql_ssl_folder.exists():
@@ -1524,9 +1581,23 @@ class GenerateAIServices:
                 # Map integration properties to ConfigMap keys (using lowercase with underscores)
                 # Wrap all string values with SingleQuotedScalarString for single-quote formatting
                 graphql_endpoint = self._integration_section.get("GRAPHQL_ENDPOINT", "")
-                # Ensure graphql_url includes the full path
-                if graphql_endpoint and not graphql_endpoint.endswith("/content-services-graphql/graphql"):
-                    graphql_endpoint = graphql_endpoint + "/content-services-graphql/graphql"
+                # Ensure graphql_url includes the full path (external endpoints that already
+                # end in /graphql, e.g. traditional WAS /content-services/graphql, are kept)
+                provided_graphql_endpoint = graphql_endpoint
+                graphql_endpoint = normalize_graphql_endpoint(provided_graphql_endpoint)
+                if provided_graphql_endpoint:
+                    if graphql_endpoint == provided_graphql_endpoint.rstrip("/"):
+                        self._log_info(f"Using GRAPHQL_ENDPOINT as provided: {graphql_endpoint}")
+                    elif urlparse(provided_graphql_endpoint).path in ("", "/"):
+                        self._log_info(
+                            f"GRAPHQL_ENDPOINT has no path; appended default path: {graphql_endpoint}"
+                        )
+                    else:
+                        self._log_warning(
+                            f"GRAPHQL_ENDPOINT path '{urlparse(provided_graphql_endpoint).path}' "
+                            f"does not end in /graphql (possible typo); appended default path: "
+                            f"{graphql_endpoint}"
+                        )
                 config_data["graphql_url"] = SingleQuotedScalarString(graphql_endpoint)
                 
                 # Use GraphQL SSL secret name if provided

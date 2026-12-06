@@ -63,7 +63,7 @@ spec:
         - /manager
         env:
         - name: OPERATOR_IMAGE_NAME
-          value: "icr.io/cpopen/ibm-pg-operator@sha256:de3c5a314bc5497095af6aa5122827b96fcb73c545dbe7149430d831ffbdddc9"
+          value: "icr.io/cpopen/ibm-pg-operator@sha256:07b140d513dc1a28934bf8b039335ee0f9448d503d7eb3926cfdb1afcc454018"
         - name: OPERATOR_NAMESPACE
           valueFrom:
             fieldRef:
@@ -74,7 +74,7 @@ spec:
         - configMapRef:
             name: ibm-pg-operator-config
             optional: true
-        image: "icr.io/cpopen/ibm-pg-operator@sha256:de3c5a314bc5497095af6aa5122827b96fcb73c545dbe7149430d831ffbdddc9"
+        image: "icr.io/cpopen/ibm-pg-operator@sha256:07b140d513dc1a28934bf8b039335ee0f9448d503d7eb3926cfdb1afcc454018"
         imagePullPolicy: Always
         livenessProbe:
           failureThreshold: 4

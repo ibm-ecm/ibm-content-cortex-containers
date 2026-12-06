@@ -35,6 +35,9 @@ from typing import Dict, List, Optional, Tuple
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import SingleQuotedScalarString
 
+from ..utilities.prerequisites_utilites import get_generated_trusted_cert_secret_names
+from .private_registry import RegistryConfig, apply_model_gateway_registry
+
 
 class GenerateModelGateway:
     """
@@ -57,14 +60,22 @@ class GenerateModelGateway:
         namespace: str = "",
         ingress_properties: Optional[Dict] = None,
         logger: Optional[Logger] = None,
+        live_root_ca_secret: Optional[str] = None,
+        registry_config: Optional[RegistryConfig] = None,
     ):
         self._logger = logger
         self._mg_properties = model_gateway_properties
         self._deployment_properties = deployment_properties
         self._ingress_properties = ingress_properties or {}
         self._namespace = namespace
+        # When set, overrides the CPE-in-props topology inference in generate_cr().
+        # Used when a live FNCMCluster CR is detected in the namespace during generate mode
+        # (non-ModelGateway → ModelGateway scenario, user confirmed integration).
+        self._live_root_ca_secret = live_root_ca_secret
+        # Private registry (airgap) settings; None keeps the default image locations.
+        self._registry_config = registry_config
 
-        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.1")
+        self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
 
         # Track generated files
         self._generated_files: List[Tuple[str, Path, int]] = []
@@ -209,13 +220,19 @@ class GenerateModelGateway:
             # License
             spec["license"]["accept"] = True
 
-            # Root CA secret depends on the deployment topology (DBACLD-260809), mirroring
-            # GenerateWDU.generate_cr():
-            #   Content + Model Gateway → share the Content CA secret (content-root-ca)
-            #   Model Gateway only      → use Model Gateway's own CA (template default,
-            #                             ibm-model-gateway-root-ca)
-            # CPE=True in deployment_properties is the canonical signal that Content is deployed.
-            if bool(self._deployment_properties.get("CPE", False)):
+            # Root CA secret depends on the deployment topology (DBACLD-260809, DBACLD-269956).
+            # Priority order:
+            #   1. live_root_ca_secret — set when a live FNCMCluster CR was detected during
+            #      generate mode (non-ModelGateway → ModelGateway scenario, user confirmed).
+            #   2. CPE=True in deployment_properties — Content co-deployed in the same run.
+            #   3. Template default (ibm-model-gateway-root-ca) — MG-only, no Content.
+            # Note: ModelGateway CR has no sc_deployment_context field.
+            if self._live_root_ca_secret:
+                spec["root_ca_secret"] = self._live_root_ca_secret
+                self._log_info(
+                    f"Using live-detected root CA: root_ca_secret={self._live_root_ca_secret}"
+                )
+            elif bool(self._deployment_properties.get("CPE", False)):
                 spec["root_ca_secret"] = "content-root-ca"
                 self._log_info(
                     "Content deployment detected - setting root_ca_secret to content-root-ca"
@@ -226,11 +243,11 @@ class GenerateModelGateway:
                 self._deployment_properties.get("PLATFORM", "OCP")
             )
 
-            # Image registry
-            if self._deployment_properties.get("PRIVATE_REGISTRY_URL"):
-                spec["docker_registry_prefix"] = SingleQuotedScalarString(
-                    self._deployment_properties.get("PRIVATE_REGISTRY_URL")
-                )
+            # Image registry (airgap)
+            if self._registry_config:
+                self._log_info(
+                    "Applying private registry %s (%s) to the Model Gateway CR" % self._registry_config.summary())
+                apply_model_gateway_registry(spec, self._registry_config, self._logger)
 
             # Storage — the operator Ansible role (set_storage.yaml) requires either
             # storageVendor or blockStorageClass to be set unconditionally, even when
@@ -289,6 +306,18 @@ class GenerateModelGateway:
                 spec["externalRedisCertificateSecret"] = SingleQuotedScalarString(
                     "ibm-redis-mg-cert"
                 )
+
+            # Customer-supplied trusted certificates (propertyFile/<ns>/ssl-certs/trusted-certs).
+            # These Secrets hold only tls.crt (no tls.key), so the operator never selects them
+            # as MG's server identity (see DBACLD-261979); it just mounts them into the
+            # gateway truststore at /certs/ca/<secret>.
+            tls_ca_secrets = spec.get("tls_ca_secrets")
+            if tls_ca_secrets is None:
+                tls_ca_secrets = spec["tls_ca_secrets"] = []
+            for secret_name in get_generated_trusted_cert_secret_names(self._generate_folder):
+                if secret_name not in tls_ca_secrets:
+                    tls_ca_secrets.append(secret_name)
+                    self._log_info(f"Added '{secret_name}' to tls_ca_secrets")
 
             # Ingress — only the 26.1.0+ CR schema has top-level ingress fields.
             if self.ccx_version != "26.0.0":
