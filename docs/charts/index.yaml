@@ -8,7 +8,40 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.212316-08:00"
+    created: "2026-12-09T09:29:26.165601-05:00"
+    description: Kubernetes operator for deploying and managing IBM Content Cortex
+      AI Services - enabling agentic AI capabilities for enterprise content with LLM
+      integration, intelligent document processing, and natural language interactions.
+      Supports multi-provider AI integration (SaaS and on-premises), secure credential
+      management, and cloud-native deployment patterns.
+    digest: 57de3458cf604445ab1113da74e0ac5f66e09a739d8fb05853cda8fef87b47ae
+    home: https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers.html
+    icon: 'data:image/svg+xml;base64,PHN2ZyBpZD0iQ29udGVudENvcnRleCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMzIgMzIiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iN3Z5YXhhczJnYSIgeDE9IjE2IiB5MT0iMjYiIHgyPSIxNiIgeTI9IjE5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuMSIgc3RvcC1jb2xvcj0iI2ZmZiIvPjxzdG9wIG9mZnNldD0iLjc1IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0ieDdodTIyeng3YiIgeDE9IjkuNTA1IiB5MT0iMjMuNTkiIHgyPSIxMi40OTUiIHkyPSIxOC40MSIgZ3JhZGllbnRUcmFuc2Zvcm09InJvdGF0ZSg0NSAxMSAyMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9Ii4xMiIgc3RvcC1jb2xvcj0iI2ZmZiIvPjxzdG9wIG9mZnNldD0iLjY1IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iM252dmppN3FwYyIgeDE9IjE5LjQ5OSIgeTE9IjE4LjQxIiB4Mj0iMjIuNDkyIiB5Mj0iMjMuNTkzIiBncmFkaWVudFRyYW5zZm9ybT0icm90YXRlKDQ1IDIwLjk5NiAyMS4wMDIpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuMzUiIHN0b3AtY29sb3I9IiNmZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iLjg4IiBzdG9wLWNvbG9yPSIjZmZmIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9IjZ2N3Q0YXNyd2QiIHgxPSIzLjY1OCIgeTE9IjE0LjYyIiB4Mj0iMTMuNDAzIiB5Mj0iMzEuNDk5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuMiIgc3RvcC1jb2xvcj0iI2ZmZiIvPjxzdG9wIG9mZnNldD0iLjQ1IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iZzVlZXgyMG5vZSIgeDE9IjE4LjU5NyIgeTE9IjMxLjQ5OSIgeDI9IjI4LjM0MiIgeTI9IjE0LjYyIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNTUiIHN0b3AtY29sb3I9IiNmZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iLjgiIHN0b3AtY29sb3I9IiNmZmYiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVwOXY5NXh6ZyIgeDE9IjAiIHkxPSIzMiIgeDI9IjMyIiB5Mj0iMCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iLjEiIHN0b3AtY29sb3I9IiMwOGJkYmEiLz48c3RvcCBvZmZzZXQ9Ii45IiBzdG9wLWNvbG9yPSIjMGY2MmZlIi8+PC9saW5lYXJHcmFkaWVudD48bWFzayBpZD0iN3U3eHRreW1nZiIgeD0iMCIgeT0iMCIgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIj48cGF0aCBzdHlsZT0iZmlsbDp1cmwoIzd2eWF4YXMyZ2EpIiBkPSJNMTUgMTloMnY3aC0yeiIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKC00NSAxMSAyMSkiIHN0eWxlPSJmaWxsOnVybCgjeDdodTIyeng3YikiIGQ9Ik04LjE3MiAyMGg1LjY1N3YySDguMTcyeiIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKC00NSAyMC45OTUgMjEuMDAyKSIgc3R5bGU9ImZpbGw6dXJsKCMzbnZ2amk3cXBjKSIgZD0iTTE5Ljk5NiAxOC4xNzFoMnY1LjY2MWgtMnoiLz48cGF0aCBkPSJNMzAgMTZoLTJjMC02LjYxNy01LjM4My0xMi0xMi0xMlM0IDkuMzgzIDQgMTZIMkMyIDguMjggOC4yOCAyIDE2IDJzMTQgNi4yOCAxNCAxNHoiIHN0eWxlPSJmaWxsOiNmZmYiLz48cGF0aCBkPSJtNCAxNi0xLTEtMSAxYzAgNy43MiA2LjI4IDE0IDE0IDE0di0yQzkuMzgzIDI4IDQgMjIuNjE3IDQgMTZ6IiBzdHlsZT0iZmlsbDp1cmwoIzZ2N3Q0YXNyd2QpIi8+PHBhdGggZD0ibTI5IDE1LTEgMWMwIDYuNjE3LTUuMzgzIDEyLTEyIDEydjJjNy43MiAwIDE0LTYuMjggMTQtMTRsLTEtMXoiIHN0eWxlPSJmaWxsOnVybCgjZzVlZXgyMG5vZSkiLz48L21hc2s+PC9kZWZzPjxnIHN0eWxlPSJtYXNrOnVybCgjN3U3eHRreW1nZikiPjxwYXRoIHN0eWxlPSJmaWxsOnVybCgjdXVwOXY5NXh6ZykiIGQ9Ik0wIDBoMzJ2MzJIMHoiLz48L2c+PHBhdGggc3R5bGU9ImZpbGw6bm9uZSIgZD0iTTE2IDI3LjMxNCIvPjxwYXRoIGQ9Ik0xNyA3aC01YTEgMSAwIDAgMC0xIDF2MTFhMSAxIDAgMCAwIDEgMWg4YTEgMSAwIDAgMCAxLTF2LThsLTQtNHptMiAxMWgtNlY5aDN2M2gzdjZ6IiBzdHlsZT0iZmlsbDojMDAxZDZjIi8+PGNpcmNsZSBjeD0iNyIgY3k9IjI1IiByPSIxIiBzdHlsZT0iZmlsbDojMDAxZDZjIi8+PGNpcmNsZSBjeD0iMjUiIGN5PSIyNSIgcj0iMSIgc3R5bGU9ImZpbGw6IzAwMWQ2YyIvPjxjaXJjbGUgY3g9IjE2IiBjeT0iMjkiIHI9IjEiIHN0eWxlPSJmaWxsOiMwMDFkNmMiLz48L3N2Zz4= '
+    keywords:
+    - ibm
+    - content-cortex
+    - ai-services
+    - ccx
+    - operator
+    - ecm
+    maintainers:
+    - email: support@ibm.com
+      name: IBM Content Cortex Team
+    name: ibm-ccx-ai-services-operator
+    sources:
+    - https://github.com/ibm-ecm/ibm-content-cortex-containers
+    type: application
+    urls:
+    - https://ibm-ecm.github.io/ibm-content-cortex-containers/charts/ibm-ccx-ai-services-operator-26.1.2.tgz
+    version: 26.1.2
+  - annotations:
+      charts.openshift.io/archs: x86_64
+      charts.openshift.io/name: IBM Content Cortex AI Services
+      charts.openshift.io/provider: IBM
+      charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
+    apiVersion: v2
+    appVersion: 26.0.1
+    created: "2026-12-09T09:29:26.164858-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -41,7 +74,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.211135-08:00"
+    created: "2026-12-09T09:29:26.163561-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -74,7 +107,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.209709-08:00"
+    created: "2026-12-09T09:29:26.162832-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -107,7 +140,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.208106-08:00"
+    created: "2026-12-09T09:29:26.162188-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -140,7 +173,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.20654-08:00"
+    created: "2026-12-09T09:29:26.161506-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -173,7 +206,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.204567-08:00"
+    created: "2026-12-09T09:29:26.159821-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -206,7 +239,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.203116-08:00"
+    created: "2026-12-09T09:29:26.159038-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -239,7 +272,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.201605-08:00"
+    created: "2026-12-09T09:29:26.158112-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       AI Services - enabling agentic AI capabilities for enterprise content with LLM
       integration, intelligent document processing, and natural language interactions.
@@ -273,7 +306,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.216077-08:00"
+    created: "2026-12-09T09:29:26.16774-05:00"
     description: Kubernetes operator for deploying and managing IBM Watson Enhanced
       Extraction Service (WDU) - enabling intelligent document understanding, automated
       classification, extraction, and workflow orchestration for enterprise content.
@@ -305,7 +338,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.214858-08:00"
+    created: "2026-12-09T09:29:26.16697-05:00"
     description: Kubernetes operator for deploying and managing IBM Watson Enhanced
       Extraction Service (WDU) - enabling intelligent document understanding, automated
       classification, extraction, and workflow orchestration for enterprise content.
@@ -337,7 +370,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.21348-08:00"
+    created: "2026-12-09T09:29:26.166458-05:00"
     description: Kubernetes operator for deploying and managing IBM Watson Enhanced
       Extraction Service (WDU) - enabling intelligent document understanding, automated
       classification, extraction, and workflow orchestration for enterprise content.
@@ -370,7 +403,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.228368-08:00"
+    created: "2026-12-09T09:29:26.176112-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -403,7 +436,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.227003-08:00"
+    created: "2026-12-09T09:29:26.175423-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -436,7 +469,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.1
-    created: "2026-12-04T18:13:14.225607-08:00"
+    created: "2026-12-09T09:29:26.174238-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -469,7 +502,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.224323-08:00"
+    created: "2026-12-09T09:29:26.173274-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -502,7 +535,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.222958-08:00"
+    created: "2026-12-09T09:29:26.172634-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -535,7 +568,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.221652-08:00"
+    created: "2026-12-09T09:29:26.171963-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -568,7 +601,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.219859-08:00"
+    created: "2026-12-09T09:29:26.171039-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -601,7 +634,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.218614-08:00"
+    created: "2026-12-09T09:29:26.170065-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -634,7 +667,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 26.0.0
-    created: "2026-12-04T18:13:14.217417-08:00"
+    created: "2026-12-09T09:29:26.168428-05:00"
     description: Kubernetes operator for deploying and managing IBM Content Cortex
       (CCx) - a comprehensive enterprise content management platform with Content
       Platform Engine (CPE), Content Navigator (ICN), workflow automation, and integrated
@@ -685,7 +718,7 @@ entries:
       charts.openshift.io/source-url: https://github.com/IBM/ibm-licensing-operator
       charts.openshift.io/sources: https://github.com/IBM/ibm-licensing-operator
     apiVersion: v2
-    created: "2026-12-04T18:13:14.233514-08:00"
+    created: "2026-12-09T09:29:26.179547-05:00"
     description: A Helm chart for License Service. You can use License Service to
       retrieve license usage data from your cluster and create a licensing snapshot.
       License Service collects and measures the license usage of your IBM® products
@@ -737,7 +770,7 @@ entries:
       charts.openshift.io/source-url: https://github.com/IBM/ibm-licensing-operator
       charts.openshift.io/sources: https://github.com/IBM/ibm-licensing-operator
     apiVersion: v2
-    created: "2026-12-04T18:13:14.23226-08:00"
+    created: "2026-12-09T09:29:26.178961-05:00"
     description: A Helm chart for License Service. You can use License Service to
       retrieve license usage data from your cluster and create a licensing snapshot.
       License Service collects and measures the license usage of your IBM® products
@@ -789,7 +822,7 @@ entries:
       charts.openshift.io/source-url: https://github.com/IBM/ibm-licensing-operator
       charts.openshift.io/sources: https://github.com/IBM/ibm-licensing-operator
     apiVersion: v2
-    created: "2026-12-04T18:13:14.231313-08:00"
+    created: "2026-12-09T09:29:26.178427-05:00"
     description: A Helm chart for License Service. You can use License Service to
       retrieve license usage data from your cluster and create a licensing snapshot.
       License Service collects and measures the license usage of your IBM® products
@@ -841,7 +874,7 @@ entries:
       charts.openshift.io/source-url: https://github.com/IBM/ibm-licensing-operator
       charts.openshift.io/sources: https://github.com/IBM/ibm-licensing-operator
     apiVersion: v2
-    created: "2026-12-04T18:13:14.230316-08:00"
+    created: "2026-12-09T09:29:26.177609-05:00"
     description: A Helm chart for License Service. You can use License Service to
       retrieve license usage data from your cluster and create a licensing snapshot.
       License Service collects and measures the license usage of your IBM® products
@@ -893,7 +926,7 @@ entries:
       charts.openshift.io/source-url: https://github.com/IBM/ibm-licensing-operator
       charts.openshift.io/sources: https://github.com/IBM/ibm-licensing-operator
     apiVersion: v2
-    created: "2026-12-04T18:13:14.229363-08:00"
+    created: "2026-12-09T09:29:26.176735-05:00"
     description: A Helm chart for License Service. You can use License Service to
       retrieve license usage data from your cluster and create a licensing snapshot.
       License Service collects and measures the license usage of your IBM® products
@@ -929,7 +962,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 13.0.8
-    created: "2026-12-04T18:13:14.235925-08:00"
+    created: "2026-12-09T09:29:26.180966-05:00"
     description: Kubernetes operator for deploying and managing IBM Model Gateway
       - providing a unified gateway layer for AI model access, routing, and lifecycle
       management within IBM Cloud Pak for Data and Content Cortex environments.
@@ -960,7 +993,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 13.0.6
-    created: "2026-12-04T18:13:14.234578-08:00"
+    created: "2026-12-09T09:29:26.180376-05:00"
     description: Kubernetes operator for deploying and managing IBM Model Gateway
       - providing a unified gateway layer for AI model access, routing, and lifecycle
       management within IBM Cloud Pak for Data and Content Cortex environments.
@@ -993,7 +1026,7 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 28.4.11
-    created: "2026-12-04T18:13:14.237627-08:00"
+    created: "2026-12-09T09:29:26.181909-05:00"
     description: ibm-pg-operator manages Postgres Clusters embedded in IBM Products
     digest: c7634d7ba0b78a0b51dd07961eeebac1fa3ee8ff4f62afca561a963007d2873d
     home: https://www.ibm.com
@@ -1022,7 +1055,7 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 28.4.8
-    created: "2026-12-04T18:13:14.240829-08:00"
+    created: "2026-12-09T09:29:26.183686-05:00"
     description: ibm-pg-operator manages Postgres Clusters embedded in IBM Products
     digest: 742e8d73dd1ca560b2d183993b00197b4920c836d53e3858304237944cc77dc3
     home: https://www.ibm.com
@@ -1051,7 +1084,7 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 28.4.3
-    created: "2026-12-04T18:13:14.239321-08:00"
+    created: "2026-12-09T09:29:26.18279-05:00"
     description: ibm-pg-operator manages Postgres Clusters embedded in IBM Products
     digest: 982e7297f72fdddf7c85d5b200072fe366af346658663a177cb67f627af9a99f
     home: https://www.ibm.com
@@ -1080,7 +1113,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 1.4.1
-    created: "2026-12-04T18:13:14.24261-08:00"
+    created: "2026-12-09T09:29:26.184665-05:00"
     description: Kubernetes operator for deploying and managing IBM Redis CP - a high-availability
       Redis cache layer for IBM Content Cortex and IBM Cloud Pak for Data workloads.
       Supports namespace-scoped deployment, credential secret management, persistent
@@ -1113,7 +1146,7 @@ entries:
       charts.openshift.io/supportURL: https://github.com/ibm-ecm/ibm-content-cortex-containers
     apiVersion: v2
     appVersion: 1.4.0
-    created: "2026-12-04T18:13:14.241853-08:00"
+    created: "2026-12-09T09:29:26.184204-05:00"
     description: Kubernetes operator for deploying and managing IBM Redis CP - a high-availability
       Redis cache layer for IBM Content Cortex and IBM Cloud Pak for Data workloads.
       Supports namespace-scoped deployment, credential secret management, persistent
@@ -1149,7 +1182,7 @@ entries:
       charts.openshift.io/sources: https://github.ibm.com/cloud-license-reporter/ibm-usage-metering-operator
     apiVersion: v2
     appVersion: 1.0.10
-    created: "2026-12-04T18:13:14.243651-08:00"
+    created: "2026-12-09T09:29:26.184935-05:00"
     description: 'A Helm chart for IBM Usage Metering installation. IBM products can
       integrate with Usage Metering Service (UMS) that is used to capture two types
       of product usage metrics: contractual metrics for compliance purposes, and adoption
@@ -1241,7 +1274,7 @@ entries:
       charts.openshift.io/sources: https://github.ibm.com/cloud-license-reporter/ibm-usage-metering-operator
     apiVersion: v2
     appVersion: 1.0.9
-    created: "2026-12-04T18:13:14.245365-08:00"
+    created: "2026-12-09T09:29:26.186442-05:00"
     description: 'A Helm chart for IBM Usage Metering installation. IBM products can
       integrate with Usage Metering Service (UMS) that is used to capture two types
       of product usage metrics: contractual metrics for compliance purposes, and adoption
@@ -1333,7 +1366,7 @@ entries:
       charts.openshift.io/sources: https://github.ibm.com/cloud-license-reporter/ibm-usage-metering-operator
     apiVersion: v2
     appVersion: 1.0.7
-    created: "2026-12-04T18:13:14.244793-08:00"
+    created: "2026-12-09T09:29:26.186125-05:00"
     description: 'A Helm chart for IBM Usage Metering installation. IBM products can
       integrate with Usage Metering Service (UMS) that is used to capture two types
       of product usage metrics: contractual metrics for compliance purposes, and adoption
@@ -1425,7 +1458,7 @@ entries:
       charts.openshift.io/sources: https://github.ibm.com/cloud-license-reporter/ibm-usage-metering-operator
     apiVersion: v2
     appVersion: 1.0.6
-    created: "2026-12-04T18:13:14.244208-08:00"
+    created: "2026-12-09T09:29:26.185624-05:00"
     description: 'A Helm chart for IBM Usage Metering installation. IBM products can
       integrate with Usage Metering Service (UMS) that is used to capture two types
       of product usage metrics: contractual metrics for compliance purposes, and adoption
@@ -1508,4 +1541,4 @@ entries:
     urls:
     - https://ibm-ecm.github.io/ibm-content-cortex-containers/charts/ibm-usage-metering-1.0.6.tgz
     version: 1.0.6+20260525.133324.0
-generated: "2026-12-04T18:13:14.199922-08:00"
+generated: "2026-12-09T09:29:26.156111-05:00"
