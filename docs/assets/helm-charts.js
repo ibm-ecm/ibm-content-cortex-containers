@@ -10,12 +10,9 @@ document.addEventListener('DOMContentLoaded', function() {
     function showChartsForVersion(version) {
         chartDetails.forEach(chart => {
             const chartVersion = chart.getAttribute('data-version');
-            const alsoVersions = [
-                chart.getAttribute('data-also-version'),
-                chart.getAttribute('data-also-version-2'),
-                chart.getAttribute('data-also-version-3'),
-                chart.getAttribute('data-also-version-4')
-            ];
+            const alsoVersions = Array.from(chart.attributes)
+                .filter(attr => /^data-also-version(-\d+)?$/.test(attr.name))
+                .map(attr => attr.value);
             const matches = chartVersion === version || alsoVersions.includes(version);
             chart.style.display = matches ? 'block' : 'none';
         });

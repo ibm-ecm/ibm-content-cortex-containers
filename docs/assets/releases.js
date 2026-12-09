@@ -72,6 +72,27 @@ document.addEventListener('DOMContentLoaded', function() {
             infraComponents261.style.display = operator === 'infrastructure' ? 'grid' : 'none';
         });
     });
+    // Operator tab switching for component versions (26.0.1 IF2 / Helm 26.1.2)
+    const operatorTabs261If2 = document.querySelectorAll('[data-operator-261if2]');
+    const contentComponents261If2 = document.getElementById('content-components-261if2');
+    const aiServicesComponents261If2 = document.getElementById('ai-services-components-261if2');
+    const wduServicesComponents261If2 = document.getElementById('wdu-services-components-261if2');
+    const infraComponents261If2 = document.getElementById('infrastructure-components-261if2');
+
+    operatorTabs261If2.forEach(tab => {
+        tab.addEventListener('click', function(e) {
+            e.preventDefault();
+            operatorTabs261If2.forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+
+            const operator = this.getAttribute('data-operator-261if2');
+            if (contentComponents261If2) contentComponents261If2.style.display = operator === 'content' ? 'grid' : 'none';
+            if (aiServicesComponents261If2) aiServicesComponents261If2.style.display = operator === 'ai-services' ? 'grid' : 'none';
+            if (wduServicesComponents261If2) wduServicesComponents261If2.style.display = operator === 'wdu-services' ? 'grid' : 'none';
+            if (infraComponents261If2) infraComponents261If2.style.display = operator === 'infrastructure' ? 'grid' : 'none';
+        });
+    });
+
     // Operator tab switching for component versions (26.0.1 IF1 / Helm 26.1.1)
     const operatorTabs261If1 = document.querySelectorAll('[data-operator-261if1]');
     const contentComponents261If1 = document.getElementById('content-components-261if1');
@@ -95,6 +116,23 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
     
+    // Operator tab switching for component versions (26.0.0 IF5)
+    const operatorTabsIf5 = document.querySelectorAll('[data-operator-if5]');
+    const contentComponentsIf5 = document.getElementById('content-components-if5');
+    const aiServicesComponentsIf5 = document.getElementById('ai-services-components-if5');
+
+    operatorTabsIf5.forEach(tab => {
+        tab.addEventListener('click', function(e) {
+            e.preventDefault();
+            operatorTabsIf5.forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+
+            const operator = this.getAttribute('data-operator-if5');
+            if (contentComponentsIf5) contentComponentsIf5.style.display = operator === 'content' ? 'grid' : 'none';
+            if (aiServicesComponentsIf5) aiServicesComponentsIf5.style.display = operator === 'ai-services' ? 'grid' : 'none';
+        });
+    });
+
     // Operator tab switching for component versions (26.0.0 IF4)
     const operatorTabsIf4 = document.querySelectorAll('[data-operator-if4]');
     const contentComponentsIf4 = document.getElementById('content-components-if4');
