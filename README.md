@@ -1,6 +1,6 @@
-# IBM Content Cortex 26.1.0
+# IBM Content Cortex 26.2.0
 
-[![Release](https://img.shields.io/badge/Release-26.1.0-blue.svg)](https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.1.0)
+[![Release](https://img.shields.io/badge/Release-26.2.0-blue.svg)](https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.2.0)
 [![Helm](https://img.shields.io/badge/Helm-v4.0+-blue.svg)](https://helm.sh)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-v1.24+-blue.svg)](https://kubernetes.io)
 [![OpenShift](https://img.shields.io/badge/OpenShift-v4.12+-red.svg)](https://www.openshift.com)
