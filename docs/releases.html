@@ -16,7 +16,7 @@
     <script type="module" src="https://cdn.jsdelivr.net/npm/@carbon/web-components@latest/dist/index.min.js"></script>
     
     <link rel="stylesheet" href="./assets/styles.css">
-    <link rel="stylesheet" href="./assets/releases.css">
+    <link rel="stylesheet" href="./assets/releases.css?v=20261218d">
 </head>
 <body>
     <!-- Navigation -->
@@ -58,16 +58,197 @@
                     <label for="release-stream-select" style="margin-right: 0.5rem; font-weight: 500; color: var(--gray-70);">Release Stream:</label>
                     <select id="release-stream-select" class="stream-select">
                         <option value="26.0.x">26.0.x</option>
-                        <option value="26.1.x" selected>26.1.x (Latest)</option>
+                        <option value="26.1.x">26.1.x</option>
+                        <option value="26.2.x" selected>26.2.x (Latest)</option>
                     </select>
                 </div>
             </div>
-            
-            <!-- 26.1.x Stream — current GA release -->
-            <div class="release-stream active" data-stream="26.1.x">
+
+            <!-- 26.2.x Stream — current GA release (IBM Content Cortex 26.0.2) -->
+            <div class="release-stream active" data-stream="26.2.x">
+                <div class="stream-header">
+                    <h2>IBM Content Cortex 26.2.x</h2>
+                    <span class="stream-status current">Current Release Stream</span>
+                </div>
+
+                <!-- 26.0.2 GA — Latest Release (26.2.x stream) -->
+                <div class="release-card">
+                    <div class="release-header">
+                        <div class="release-info">
+                            <h3>IBM Content Cortex 26.0.2 GA <span style="font-size: 0.75em; font-weight: 400; color: var(--gray-70);">(Helm charts 26.2.0)</span></h3>
+                            <div class="release-meta">
+                                <span class="release-date">📅 December 2026</span>
+                                <span class="release-type ga">General Availability</span>
+                                <span class="release-type" style="background: var(--green-20); color: var(--green-70); border-color: var(--green-40);">✓ Latest Release</span>
+                            </div>
+                        </div>
+                        <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.2.0" class="btn btn-primary" target="_blank" data-href-env="repoBase/releases/tag/v26.2.0">
+                            View on GitHub
+                        </a>
+                    </div>
+
+                    <div class="release-content">
+                        <div class="release-section">
+                            <h4>🎉 What's New</h4>
+                            <ul>
+                                <li><strong>Guided Search MCP</strong>: Business users can now find the right search template, complete its fields, run the search, and analyze the results through a single conversation with the Content Navigator agent, including Intelligent Archival content, in Content Cortex Premium edition</li>
+                            </ul>
+                        </div>
+
+                        <div class="release-section">
+                            <h4>🔧 Component Versions</h4>
+                            <div class="operator-selector" style="margin-bottom: 1rem;">
+                                <a href="#" class="operator-tab operator-tab-262 active" data-operator-262="content">Content Operator</a>
+                                <a href="#" class="operator-tab operator-tab-262" data-operator-262="ai-services">AI Services Operator</a>
+                                <a href="#" class="operator-tab operator-tab-262" data-operator-262="wdu-services">Watson Enhanced Extraction Service Operator</a>
+                                <a href="#" class="operator-tab operator-tab-262" data-operator-262="infrastructure">Infrastructure</a>
+                            </div>
+
+                            <div class="component-versions" id="content-components-262">
+                                <div class="version-item">
+                                    <span class="component-name">Content Operator (Helm)</span>
+                                    <span class="component-version">26.2.0</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Platform Engine (CPE)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Navigator (ICN)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">GraphQL Server</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">CMIS Server</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Search Services (CSS)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">External Share (ES)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Task Manager (TM)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Enterprise Records (IER)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Cortex for Microsoft Office (CCxMO)</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                            </div>
+
+                            <div class="component-versions" id="ai-services-components-262" style="display: none;">
+                                <div class="version-item">
+                                    <span class="component-name">AI Services Operator (Helm)</span>
+                                    <span class="component-version">26.2.0</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Core MCP Server</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Reasoning Service</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Navigator AI Agent</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Redaction MCP</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">LegalHold MCP</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Guided Search MCP</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                            </div>
+
+                            <div class="component-versions" id="wdu-services-components-262" style="display: none;">
+                                <div class="version-item">
+                                    <span class="component-name">Watson Enhanced Extraction Service Operator (Helm)</span>
+                                    <span class="component-version">26.2.0</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">WDU Models</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">WDU Runtime</span>
+                                    <span class="component-version">26.0.2</span>
+                                </div>
+                            </div>
+
+                            <div class="component-versions" id="infrastructure-components-262" style="display: none;">
+                                <div class="version-item">
+                                    <span class="component-name">IBM Redis Operator (Helm)</span>
+                                    <span class="component-version">1.4.1</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM PostgreSQL Operator (Helm)</span>
+                                    <span class="component-version">28.4.12</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM Model Gateway Operator (Helm)</span>
+                                    <span class="component-version">13.0.8</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM License Service (Helm)</span>
+                                    <span class="component-version">4.2.28</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM Usage Metering (Helm)</span>
+                                    <span class="component-version">1.0.11</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="release-section">
+                            <h4>📋 System Requirements</h4>
+                            <ul>
+                                <li>Kubernetes 1.29+ or OpenShift 4.16+</li>
+                                <li>Helm 4.0+ (for Helm-based deployments)</li>
+                                <li>Python 3.12+ (for Python script deployments)</li>
+                            </ul>
+                        </div>
+
+                        <div class="release-section">
+                            <h4>🔗 Resources</h4>
+                            <div class="resource-links">
+                                <a href="https://www.ibm.com/docs/SSL4SY_26.0.1/com.ibm.p8.containers.doc/containers.html" class="resource-link" target="_blank">
+                                    📚 Documentation
+                                </a>
+                                <a href="helm-charts.html" class="resource-link">
+                                    📦 Helm Charts
+                                </a>
+                                <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.2.0" class="resource-link" target="_blank" data-href-env="repoBase/releases/tag/v26.2.0">
+                                    🏷️ Release Notes
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 26.1.x Stream — previous release stream (IBM Content Cortex 26.0.1) -->
+            <div class="release-stream" data-stream="26.1.x" style="display:none;">
                 <div class="stream-header">
                     <h2>IBM Content Cortex 26.1.x</h2>
-                    <span class="stream-status current">Current Release Stream</span>
+                    <span class="stream-status">Previous Release Stream</span>
                 </div>
 
                 <!-- 26.0.1 IF2 — Latest Patch (26.1.x stream) -->
@@ -78,7 +259,6 @@
                             <div class="release-meta">
                                 <span class="release-date">📅 November 2026</span>
                                 <span class="release-type patch">Interim Fix</span>
-                                <span class="release-type" style="background: var(--green-20); color: var(--green-70); border-color: var(--green-40);">✓ Latest Release</span>
                             </div>
                         </div>
                         <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.1.2" class="btn btn-primary" target="_blank" data-href-env="repoBase/releases/tag/v26.1.2">
@@ -573,21 +753,161 @@
                     <span class="stream-status">Previous Release Stream</span>
                 </div>
 
-                <!-- 26.0.0 IF5 — Latest Patch -->
+                <!-- 26.0.0 IF6 — Latest Patch -->
                 <div class="release-card">
                     <div class="release-header">
                         <div class="release-info">
-                            <h3>IBM Content Cortex 26.0.0 IF5 <span style="font-size: 0.75em; font-weight: 400; color: var(--gray-70);">(Helm charts 26.0.5)</span></h3>
+                            <h3>IBM Content Cortex 26.0.0 IF6 <span style="font-size: 0.75em; font-weight: 400; color: var(--gray-70);">(Helm charts 26.0.6)</span></h3>
                             <div class="release-meta">
-                                <span class="release-date">📅 November 2026</span>
+                                <span class="release-date">📅 December 2026</span>
                                 <span class="release-type patch">Interim Fix</span>
                                 <span class="release-type" style="background: var(--green-20); color: var(--green-70); border-color: var(--green-40);">✓ Latest Release</span>
                             </div>
                         </div>
-                        <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.5" class="btn btn-primary" target="_blank" data-href-env="repoBase/releases/tag/v26.0.5">
+                        <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.6" class="btn btn-primary" target="_blank" data-href-env="repoBase/releases/tag/v26.0.6">
                             View on GitHub
                         </a>
                     </div>
+
+                    <div class="release-content">
+                        <div class="release-section">
+                            <h4>🎉 What's New</h4>
+                            <ul>
+                                <li><strong>Red Hat OpenShift Container Platform 5.0 support</strong>: IBM Content Cortex 26.0.0-IF006 now supports deployment on OpenShift Container Platform (OCP) 5.0</li>
+                            </ul>
+                        </div>
+
+                        <div class="release-section">
+                            <h4>🔧 Component Versions</h4>
+                            <div class="operator-selector" style="margin-bottom: 1rem;">
+                                <a href="#" class="operator-tab operator-tab-if6 active" data-operator-if6="content">Content Operator</a>
+                                <a href="#" class="operator-tab operator-tab-if6" data-operator-if6="ai-services">AI Services Operator</a>
+                            </div>
+
+                            <div class="component-versions" id="content-components-if6">
+                                <div class="version-item">
+                                    <span class="component-name">Content Operator (Helm)</span>
+                                    <span class="component-version">26.0.6</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Platform Engine (CPE)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Navigator (ICN)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">GraphQL Server</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">CMIS Server</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Search Services (CSS)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">External Share (ES)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Task Manager (TM)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Collector for SAP (ICCSAP)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Enterprise Records (IER)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Content Cortex for Microsoft Office (CCxMO)</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                            </div>
+
+                            <div class="component-versions" id="ai-services-components-if6" style="display: none;">
+                                <div class="version-item">
+                                    <span class="component-name">AI Services Operator (Helm)</span>
+                                    <span class="component-version">26.0.6</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Core MCP Server</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Reasoning Service</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Navigator AI Agent</span>
+                                    <span class="component-version">26.0.0-IF006</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="release-section">
+                            <h4 style="display:flex;align-items:center;gap:0.5rem;">
+                                <img src="./assets/red-hat-1.svg" alt="Red Hat" style="height:1.1em;width:auto;vertical-align:middle;">
+                                Base Image Versions
+                            </h4>
+                            <div class="component-versions">
+                                <div class="version-item">
+                                    <span class="component-name">Red Hat Universal Base Image (UBI)</span>
+                                    <span class="component-version">ubi9:9.9-1796882340</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM Java Semeru</span>
+                                    <span class="component-version">25.0.5.0</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">IBM Liberty</span>
+                                    <span class="component-version">26.0.0.11</span>
+                                </div>
+                                <div class="version-item">
+                                    <span class="component-name">Python (AI Services)</span>
+                                    <span class="component-version">3.14.10</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="release-section">
+                            <h4>🔗 Resources</h4>
+                            <div class="resource-links">
+                                <a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_ifix.html" class="resource-link" target="_blank">
+                                    📚 Installation Guide
+                                </a>
+                                <a href="helm-charts.html" class="resource-link">
+                                    📦 Helm Charts
+                                </a>
+                                <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.6" class="resource-link" target="_blank" data-href-env="repoBase/releases/tag/v26.0.6">
+                                    🏷️ Release Notes
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 26.0.0 IF5 — superseded by IF6 -->
+                <details class="release-card release-card--history">
+                    <summary class="release-summary">
+                        <div class="release-summary-inner">
+                            <div class="release-summary-title">
+                                <span class="release-summary-chevron" aria-hidden="true">▶</span>
+                                <span>IBM Content Cortex 26.0.0 IF5 <span style="font-size: 0.85em; font-weight: 400; color: var(--gray-70);">(Helm charts 26.0.5)</span></span>
+                            </div>
+                            <div class="release-summary-meta">
+                                <span class="release-date">📅 November 2026</span>
+                                <span class="release-type patch">Interim Fix</span>
+                                <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.5" class="btn btn-outline btn-sm" target="_blank" onclick="event.stopPropagation()" data-href-env="repoBase/releases/tag/v26.0.5">View on GitHub</a>
+                            </div>
+                        </div>
+                    </summary>
 
                     <div class="release-content">
                         <div class="release-section">
@@ -701,7 +1021,7 @@
                             </div>
                         </div>
                     </div>
-                </div>
+                </details>
 
                 <!-- 26.0.0 IF4 — superseded by IF5 -->
                 <details class="release-card release-card--history">
@@ -1364,12 +1684,25 @@
                         <div class="ifix-card ifix-card--ref">
                             <div class="ifix-header">
                                 <div class="ifix-info">
-                                    <h4>26.0.0 IF5 <span class="ifix-helm-note">(Helm charts 26.0.5)</span></h4>
-                                    <span class="ifix-date">📅 November 2026</span>
+                                    <h4>26.0.0 IF6 <span class="ifix-helm-note">(Helm charts 26.0.6)</span></h4>
+                                    <span class="ifix-date">📅 December 2026</span>
                                 </div>
                                 <span class="ifix-badge">Latest Patch</span>
                             </div>
                             <p class="ifix-ref-note">Full release details are shown above. Quick links:</p>
+                            <div class="ifix-actions">
+                                <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.6" class="btn btn-outline" target="_blank" data-href-env="repoBase/releases/tag/v26.0.6">View on GitHub</a>
+                                <a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_ifix.html" class="btn btn-outline" target="_blank">Installation Guide</a>
+                                <a href="helm-charts.html" class="btn btn-outline">Helm Charts</a>
+                            </div>
+                        </div>
+                        <div class="ifix-card">
+                            <div class="ifix-header">
+                                <div class="ifix-info">
+                                    <h4>26.0.0 IF5 <span class="ifix-helm-note">(Helm charts 26.0.5)</span></h4>
+                                    <span class="ifix-date">📅 November 2026</span>
+                                </div>
+                            </div>
                             <div class="ifix-actions">
                                 <a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/releases/tag/v26.0.5" class="btn btn-outline" target="_blank" data-href-env="repoBase/releases/tag/v26.0.5">View on GitHub</a>
                                 <a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_ifix.html" class="btn btn-outline" target="_blank">Installation Guide</a>
@@ -1444,7 +1777,7 @@
                     <h3>📖 Upgrade Documentation</h3>
                     <p>Comprehensive guides for upgrading between versions:</p>
                     <ul>
-                        <li><a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_upgrade.html" target="_blank">Upgrading to 26.0.x</a></li>
+                        <li><a href="https://www.ibm.com/docs/en/content-cortex/26.0.1?topic=platforms-upgrading" target="_blank">Upgrading documentation</a></li>
                         <li data-internal-only style="display:none;"><a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_upgrade.html" target="_blank">Upgrading to 26.1.x</a></li>
                         <li><a href="https://github.com/ibm-ecm/ibm-content-cortex-containers/tree/main/scripts" target="_blank" data-href-env="repoBase/tree/main/scripts">Python Upgrade Scripts</a></li>
                         <li><a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_backup.html" target="_blank">Backup and Recovery</a></li>
@@ -1457,67 +1790,93 @@
                         <strong>Supported upgrade paths to IBM Content Cortex</strong>
                     </p>
                     <div class="upgrade-paths">
-                        <div class="upgrade-path">
-                            <span class="path-from">FNCM 5.5.8+</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.0</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0 IF1</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0 IF2</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0 IF3</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0 IF4</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.0 IF5</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.1</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1 IF1</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                        <div class="upgrade-path" style="margin-top: 0.5rem;">
-                            <span class="path-from">CCx 26.0.1 IF1</span>
-                            <span class="path-arrow">→</span>
-                            <span class="path-to">CCx 26.0.1 IF2</span>
-                            <span class="path-status supported">✓ Supported</span>
-                        </div>
-                    </div>
-                    <div style="margin-top: 1rem; padding: 1rem; background: var(--blue-10); border-left: 4px solid var(--blue-60); border-radius: 4px;">
-                        <p style="margin: 0; font-size: 0.875rem; color: var(--gray-100);">
-                            <strong>⚠️ Important:</strong> Migration from YAML or OLM-based deployments to Helm-based deployments requires careful planning.
-                            Review the <a href="https://www.ibm.com/docs/SSL4SY_26.0.0/com.ibm.p8.containers.doc/containers_helm_migration.html" target="_blank" style="color: var(--blue-60); text-decoration: underline;">Helm Migration Guide</a>
-                            before proceeding with the upgrade.
-                        </p>
+                        <details class="upgrade-group" open>
+                            <summary class="upgrade-group-summary">
+                                <span class="upgrade-group-chevron" aria-hidden="true">▶</span>
+                                <span class="upgrade-group-title">Upgrade to 26.0.2 (latest)</span>
+                            </summary>
+                            <div class="upgrade-group-body">
+                                <div class="upgrade-path">
+                                    <span class="path-from">FNCM 5.5.8+</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.2</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                                <div class="upgrade-path">
+                                    <span class="path-from">CCx 26.0.0</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.2</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                                <div class="upgrade-path">
+                                    <span class="path-from">CCx 26.0.1</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.2</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                            </div>
+                        </details>
+                        <details class="upgrade-group">
+                            <summary class="upgrade-group-summary">
+                                <span class="upgrade-group-chevron" aria-hidden="true">▶</span>
+                                <span class="upgrade-group-title">Upgrade to 26.0.1</span>
+                            </summary>
+                            <div class="upgrade-group-body">
+                                <div class="upgrade-path">
+                                    <span class="path-from">FNCM 5.5.8+</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.1</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                                <div class="upgrade-path">
+                                    <span class="path-from">CCx 26.0.0</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.1</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                                <div class="upgrade-path">
+                                    <span class="path-from">CCx 26.0.1</span>
+                                    <span class="path-note">GA and earlier iFixes</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.1</span>
+                                    <span class="path-note">latest iFix</span>
+                                    
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                            </div>
+                        </details>
+                        <details class="upgrade-group">
+                            <summary class="upgrade-group-summary">
+                                <span class="upgrade-group-chevron" aria-hidden="true">▶</span>
+                                <span class="upgrade-group-title">Upgrade to 26.0.0</span>
+                            </summary>
+                            <div class="upgrade-group-body">
+                                <div class="upgrade-path">
+                                    <span class="path-from">FNCM 5.5.8+</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.0</span>
+                                    <span class="path-note">GA and all iFixes</span>
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                                <div class="upgrade-path">
+                                    <span class="path-from">CCx 26.0.0</span>
+                                    <span class="path-note">GA and earlier iFixes</span>
+                                    <span class="path-arrow">↓</span>
+                                    <span class="path-to">CCx 26.0.0</span>
+                                    <span class="path-note">latest iFix</span>
+                                    
+                                    <span class="path-status supported">✓ Supported</span>
+                                </div>
+                            </div>
+                        </details>
                     </div>
                 </div>
 

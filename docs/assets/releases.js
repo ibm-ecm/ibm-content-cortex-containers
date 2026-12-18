@@ -5,7 +5,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const streamSelect = document.getElementById('release-stream-select');
     const releaseStreams = document.querySelectorAll('.release-stream');
 
-    // Default to 26.1.x on all environments — it is the current GA release
+    // Default to 26.2.x on all environments — it is the current GA release
     const isDev = window.SITE_ENV && window.SITE_ENV.isDev;
 
     if (streamSelect) {
@@ -72,6 +72,27 @@ document.addEventListener('DOMContentLoaded', function() {
             infraComponents261.style.display = operator === 'infrastructure' ? 'grid' : 'none';
         });
     });
+    // Operator tab switching for component versions (26.0.2 GA / Helm 26.2.0)
+    const operatorTabs262 = document.querySelectorAll('[data-operator-262]');
+    const contentComponents262 = document.getElementById('content-components-262');
+    const aiServicesComponents262 = document.getElementById('ai-services-components-262');
+    const wduServicesComponents262 = document.getElementById('wdu-services-components-262');
+    const infraComponents262 = document.getElementById('infrastructure-components-262');
+
+    operatorTabs262.forEach(tab => {
+        tab.addEventListener('click', function(e) {
+            e.preventDefault();
+            operatorTabs262.forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+
+            const operator = this.getAttribute('data-operator-262');
+            if (contentComponents262) contentComponents262.style.display = operator === 'content' ? 'grid' : 'none';
+            if (aiServicesComponents262) aiServicesComponents262.style.display = operator === 'ai-services' ? 'grid' : 'none';
+            if (wduServicesComponents262) wduServicesComponents262.style.display = operator === 'wdu-services' ? 'grid' : 'none';
+            if (infraComponents262) infraComponents262.style.display = operator === 'infrastructure' ? 'grid' : 'none';
+        });
+    });
+
     // Operator tab switching for component versions (26.0.1 IF2 / Helm 26.1.2)
     const operatorTabs261If2 = document.querySelectorAll('[data-operator-261if2]');
     const contentComponents261If2 = document.getElementById('content-components-261if2');
@@ -116,6 +137,23 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
     
+    // Operator tab switching for component versions (26.0.0 IF6)
+    const operatorTabsIf6 = document.querySelectorAll('[data-operator-if6]');
+    const contentComponentsIf6 = document.getElementById('content-components-if6');
+    const aiServicesComponentsIf6 = document.getElementById('ai-services-components-if6');
+
+    operatorTabsIf6.forEach(tab => {
+        tab.addEventListener('click', function(e) {
+            e.preventDefault();
+            operatorTabsIf6.forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+
+            const operator = this.getAttribute('data-operator-if6');
+            if (contentComponentsIf6) contentComponentsIf6.style.display = operator === 'content' ? 'grid' : 'none';
+            if (aiServicesComponentsIf6) aiServicesComponentsIf6.style.display = operator === 'ai-services' ? 'grid' : 'none';
+        });
+    });
+
     // Operator tab switching for component versions (26.0.0 IF5)
     const operatorTabsIf5 = document.querySelectorAll('[data-operator-if5]');
     const contentComponentsIf5 = document.getElementById('content-components-if5');

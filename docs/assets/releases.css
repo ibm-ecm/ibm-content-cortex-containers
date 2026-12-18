@@ -727,8 +727,10 @@ details.release-card--history > .release-content {
 }
 
 .path-arrow {
-    color: var(--gray-50);
-    font-size: 1.25rem;
+    color: var(--blue-60);
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1;
 }
 
 .path-status {
@@ -808,3 +810,57 @@ pre {
 }
 
 /* Made with Bob */
+
+/* Collapsible upgrade path groups — uses <details> */
+.upgrade-group {
+    border: 1px solid var(--gray-20);
+    border-radius: 4px;
+    background: var(--gray-10);
+}
+
+.upgrade-group > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-04);
+    padding: var(--spacing-04) var(--spacing-05);
+    cursor: pointer;
+    list-style: none;
+    list-style-type: none;
+}
+
+.upgrade-group > summary::-webkit-details-marker { display: none; }
+.upgrade-group > summary::marker { content: ""; font-size: 0; }
+
+.upgrade-group-chevron {
+    font-size: 0.875rem;
+    color: var(--gray-100);
+    transition: transform 0.15s ease;
+}
+
+.upgrade-group[open] .upgrade-group-chevron {
+    transform: rotate(90deg);
+}
+
+.upgrade-group-title {
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--gray-100);
+}
+
+.upgrade-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-03);
+    padding: 0 var(--spacing-05) var(--spacing-05);
+}
+
+.upgrade-path .path-note {
+    font-size: 0.875rem;
+    color: var(--gray-70);
+}
+
+/* Stacked upgrade path rows: source, arrow pointing down, target */
+.upgrade-group-body .path-arrow {
+    flex-basis: 100%;
+    margin: calc(var(--spacing-03) * -1) 0;
+}

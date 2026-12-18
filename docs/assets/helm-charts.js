@@ -3,6 +3,7 @@
 document.addEventListener('DOMContentLoaded', function() {
     const chartDetails = document.querySelectorAll('.chart-detail');
     const streamSelect = document.getElementById('stream-select');
+    const versionSelector262 = document.getElementById('version-selector-262');
     const versionSelector261 = document.getElementById('version-selector-261');
     const versionSelector260 = document.getElementById('version-selector-260');
 
@@ -20,7 +21,22 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Switch between release streams
     function switchStream(stream) {
-        if (stream === '26.1.x') {
+        if (stream === '26.2.x') {
+            if (versionSelector262) versionSelector262.style.display = 'block';
+            if (versionSelector261) versionSelector261.style.display = 'none';
+            if (versionSelector260) versionSelector260.style.display = 'none';
+            // Activate the "latest" tab in 26.2.x selector
+            const tab262 = versionSelector262 && (
+                versionSelector262.querySelector('.version-tab.active') ||
+                versionSelector262.querySelector('.version-tab:last-child')
+            );
+            if (tab262) {
+                versionSelector262.querySelectorAll('.version-tab').forEach(t => t.classList.remove('active'));
+                tab262.classList.add('active');
+                showChartsForVersion(tab262.getAttribute('data-version'));
+            }
+        } else if (stream === '26.1.x') {
+            if (versionSelector262) versionSelector262.style.display = 'none';
             if (versionSelector261) versionSelector261.style.display = 'block';
             if (versionSelector260) versionSelector260.style.display = 'none';
             // Activate the "latest" tab in 26.1.x selector
@@ -34,6 +50,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 showChartsForVersion(tab261.getAttribute('data-version'));
             }
         } else {
+            if (versionSelector262) versionSelector262.style.display = 'none';
             if (versionSelector261) versionSelector261.style.display = 'none';
             if (versionSelector260) versionSelector260.style.display = 'block';
             // Activate the "latest" tab in 26.0.x selector
@@ -68,12 +85,12 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Init: default to 26.1.x on both public and internal dev
+    // Init: default to 26.2.x on both public and internal dev
     const isDev = window.SITE_ENV && window.SITE_ENV.isDev;
 
-    // Default stream: 26.1.x everywhere
-    switchStream('26.1.x');
-    if (streamSelect) streamSelect.value = '26.1.x';
+    // Default stream: 26.2.x everywhere
+    switchStream('26.2.x');
+    if (streamSelect) streamSelect.value = '26.2.x';
     
     // Tab functionality for chart features/installation/values
     const tabButtons = document.querySelectorAll('.tab-button');

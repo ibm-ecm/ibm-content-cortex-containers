@@ -114,8 +114,19 @@ helm repo update</code></pre>
                     <label for="stream-select" style="margin-right: 0.5rem; font-weight: 500; color: var(--gray-70);">Release Stream:</label>
                     <select id="stream-select" class="stream-select">
                         <option value="26.0.x">26.0.x</option>
-                        <option value="26.1.x" selected>26.1.x (Latest)</option>
+                        <option value="26.1.x">26.1.x</option>
+                        <option value="26.2.x" selected>26.2.x (Latest)</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- Version Selector for 26.2.x -->
+            <div class="version-selector" id="version-selector-262" style="margin-bottom: 2rem; display: none;">
+                <div class="version-tabs">
+                    <button class="version-tab active" data-version="26.2.0" data-stream="26.2.x">
+                        <span class="version-label">26.0.2 GA</span>
+                        <span class="version-badge">Latest</span>
+                    </button>
                 </div>
             </div>
 
@@ -130,7 +141,6 @@ helm repo update</code></pre>
                     </button>
                     <button class="version-tab active" data-version="26.1.2" data-stream="26.1.x">
                         <span class="version-label">26.0.1 IF2</span>
-                        <span class="version-badge">Latest</span>
                     </button>
                 </div>
             </div>
@@ -153,12 +163,355 @@ helm repo update</code></pre>
                     <button class="version-tab" data-version="26.0.4" data-stream="26.0.x">
                         <span class="version-label">26.0.0 IF4</span>
                     </button>
-                    <button class="version-tab active" data-version="26.0.5" data-stream="26.0.x">
+                    <button class="version-tab" data-version="26.0.5" data-stream="26.0.x">
                         <span class="version-label">26.0.0 IF5</span>
+                    </button>
+                    <button class="version-tab active" data-version="26.0.6" data-stream="26.0.x">
+                        <span class="version-label">26.0.0 IF6</span>
                         <span class="version-badge">Latest</span>
                     </button>
                 </div>
             </div>
+
+            <!-- ===================== 26.2.0 CHARTS (26.0.2 GA) ===================== -->
+
+            <!-- Content Operator - 26.2.0 -->
+            <div class="chart-detail" id="content-operator-2620" data-version="26.2.0">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
+                        <h3>IBM Content Operator</h3>
+                        <span class="chart-version">v26.2.0</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-content-operator-26.2.0.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Foundation for deploying IBM Content Cortex (CCx)—a comprehensive enterprise content management platform.
+                    Manages complete lifecycle of Content Platform Engine (CPE), Content Navigator (ICN), and integrated content services.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">26.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">26.0.2</span></div>
+                    <div class="meta-item"><span class="meta-label">Architecture:</span><span class="meta-value">amd64, ppc64le</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-content-2620">Features</button>
+                    <button class="tab-button" data-tab="values-content-2620">Values</button>
+                </div>
+                <div class="tab-content active" id="features-content-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Content Platform Engine (CPE) for high-performance content storage</li>
+                        <li>Content Navigator (ICN) for unified user experience</li>
+                        <li>GraphQL and REST APIs for modern integration</li>
+                        <li>Task Manager for workflow automation</li>
+                        <li>Enterprise Records Management</li>
+                        <li>Role-based redaction and access control</li>
+                    </ul>
+                </div>
+                <div class="tab-content" id="values-content-2620">
+                    <h4>Common Configuration Values</h4>
+                    <pre><code>crd:
+  install: true
+image:
+  repository: cp.icr.io/cp/icp4a-content-operator
+rbac:
+  createClusterRole: true
+  createClusterRoleBinding: true
+  enabled: true</code></pre>
+                </div>
+            </div>
+
+            <!-- WDU Services Operator - 26.2.0 -->
+            <div class="chart-detail" id="wdu-services-operator-2620" data-version="26.2.0">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/WDU.svg" alt="Watson Enhanced Extraction Service Operator" class="chart-operator-icon">
+                        <h3>Watson Enhanced Extraction Service Operator</h3>
+                        <span class="chart-version">v26.2.0</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-ccx-wdu-services-operator-26.2.0.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Kubernetes operator for deploying and managing IBM Workflow and Document Understanding (WDU) Services—enabling
+                    intelligent document extraction, automated classification, and workflow orchestration for enterprise content.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">26.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">26.0.2</span></div>
+                    <div class="meta-item"><span class="meta-label">Architecture:</span><span class="meta-value">amd64</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-wdu-2620">Features</button>
+                    <button class="tab-button" data-tab="values-wdu-2620">Values</button>
+                </div>
+                <div class="tab-content active" id="features-wdu-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Intelligent document understanding and field extraction</li>
+                        <li>AI-powered document classification and routing</li>
+                        <li>Automated workflow trigger based on document content</li>
+                        <li>Deep integration with IBM Content Platform Engine</li>
+                        <li>Secure credential management via Vault integration</li>
+                        <li>Cloud-native operator pattern with namespace-scoped RBAC</li>
+                    </ul>
+                </div>
+                <div class="tab-content" id="values-wdu-2620">
+                    <h4>Common Configuration Values</h4>
+                    <pre><code>image:
+  repository: icr.io/cpopen/ibm-ccx-wdu-operator
+replicaCount: 1
+serviceAccount:
+  create: true
+  name: ibm-ccxwdu-services-operator-sa
+rbac:
+  create: true</code></pre>
+                </div>
+            </div>
+
+            <!-- AI Services Operator - 26.2.0 -->
+            <div class="chart-detail" id="ai-services-operator-2620" data-version="26.2.0">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
+                        <h3>IBM Content Cortex AI Services Operator</h3>
+                        <span class="chart-version">v26.2.0</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-ccx-ai-services-operator-26.2.0.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Deploys Core MCP server and Reasoning service with Navigator AI Agent. Enables intelligent content processing,
+                    agentic AI capabilities, and natural language interactions with enterprise content.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">26.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">26.0.2</span></div>
+                    <div class="meta-item"><span class="meta-label">Architecture:</span><span class="meta-value">amd64</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-ai-2620">Features</button>
+                    <button class="tab-button" data-tab="values-ai-2620">Values</button>
+                </div>
+                <div class="tab-content active" id="features-ai-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Core MCP (Model Context Protocol) server</li>
+                        <li>Reasoning service for intelligent decision-making</li>
+                        <li>Navigator AI Agent for agentic content interactions</li>
+                        <li>Redaction MCP — AI-driven content redaction via MCP protocol</li>
+                        <li>LegalHold MCP — legal hold lifecycle management via MCP protocol</li>
+                        <li>Natural language document processing</li>
+                        <li>Intelligent content classification and extraction</li>
+                        <li>AI-generated summaries and insights</li>
+                        <li>Secure credential management for AI providers</li>
+                    </ul>
+                </div>
+                <div class="tab-content" id="values-ai-2620">
+                    <h4>Common Configuration Values</h4>
+                    <pre><code>crd:
+  install: true
+image:
+  repository: cp.icr.io/cp/ibm-ccx-ai-services-operator
+rbac:
+  createClusterRole: true
+  createClusterRoleBinding: true
+  enabled: true</code></pre>
+                </div>
+            </div>
+
+            <!-- Redis Operator - 1.4.1 (26.2.0) -->
+            <div class="chart-detail" id="redis-operator-2620" data-version="26.2.0" style="display:none;">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/redis.svg" alt="Redis" class="chart-operator-icon">
+                        <h3>IBM Redis Operator</h3>
+                        <span class="chart-version">v1.4.1</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-redis-operator-1.4.1.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Kubernetes operator for deploying and managing IBM Redis CP—a high-availability Redis cache layer for IBM Content Cortex and IBM Cloud Pak for Data workloads.
+                    Supports namespace-scoped deployment, credential secret management, persistent storage, and HAProxy configuration.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">1.4.1</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.4.1</span></div>
+                    <div class="meta-item"><span class="meta-label">Architecture:</span><span class="meta-value">amd64, ppc64le, s390x</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-redis-2620">Features</button>
+                </div>
+                <div class="tab-content active" id="features-redis-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>High-availability Redis cluster deployment</li>
+                        <li>Namespace-scoped operator for multi-tenancy</li>
+                        <li>HAProxy configuration for load balancing</li>
+                        <li>Credential secret management</li>
+                        <li>Persistent storage support</li>
+                        <li>Cloud-native Kubernetes/OpenShift deployment</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- PostgreSQL Operator - 28.4.12 (26.2.0) -->
+            <div class="chart-detail" id="pg-operator-2620" data-version="26.2.0" style="display:none;">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/CNPG.svg" alt="CloudNativePG" class="chart-operator-icon">
+                        <h3>IBM PostgreSQL Operator</h3>
+                        <span class="chart-version">v28.4.12</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-pg-operator-28.4.12.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Manages PostgreSQL clusters embedded in IBM products. Provides automated provisioning, lifecycle management,
+                    and backup/recovery for PostgreSQL instances used by IBM Content Cortex components.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">28.4.12</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">28.4.12</span></div>
+                    <div class="meta-item"><span class="meta-label">Category:</span><span class="meta-value">Database</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-pg-2620">Features</button>
+                </div>
+                <div class="tab-content active" id="features-pg-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Automated PostgreSQL cluster provisioning</li>
+                        <li>Lifecycle management and rolling upgrades</li>
+                        <li>Backup and point-in-time recovery</li>
+                        <li>High availability with failover support</li>
+                        <li>Seamless integration with IBM product databases</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Model Gateway Operator - 13.0.8 (26.2.0) -->
+            <div class="chart-detail" id="watson-gateway-operator-2620" data-version="26.2.0" style="display:none;">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/AIModelGateway.svg" alt="IBM AI Model Gateway" class="chart-operator-icon">
+                        <h3>IBM Model Gateway Operator</h3>
+                        <span class="chart-version">v13.0.8</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-model-gateway-operator-13.0.8.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Kubernetes operator for deploying and managing IBM Model Gateway—an LLM proxy that provides a unified,
+                    protocol-normalized gateway layer for AI model access, intelligent routing, and lifecycle management
+                    within IBM Content Cortex and Cloud Pak for Data environments.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">13.0.8</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">13.0.8</span></div>
+                    <div class="meta-item"><span class="meta-label">Architecture:</span><span class="meta-value">amd64, s390x, ppc64le</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-gateway-2620">Features</button>
+                </div>
+                <div class="tab-content active" id="features-gateway-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>LLM proxy with unified API surface (OpenAI-compatible)</li>
+                        <li>Intelligent request routing across multiple model providers</li>
+                        <li>Model lifecycle management and version pinning</li>
+                        <li>Token usage tracking and rate-limit enforcement</li>
+                        <li>Streaming and non-streaming response support</li>
+                        <li>Multi-architecture support (amd64, s390x, ppc64le)</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- License Service - 4.2.28 (26.2.0) -->
+            <div class="chart-detail" id="license-service-2620" data-version="26.2.0" data-also-version="26.0.6" style="display:none;">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <h3>IBM License Service</h3>
+                        <span class="chart-version">v4.2.28</span>
+                        <span class="scope-badge cluster">Cluster-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-licensing-cluster-scoped-4.2.28.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Manages IBM License Service for tracking and reporting license usage across the entire cluster.
+                    Required for compliance and license management of IBM Cloud Pak components.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">4.2.28</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.28</span></div>
+                    <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Cluster-wide</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-license-2620">Features</button>
+                </div>
+                <div class="tab-content active" id="features-license-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Cluster-wide license tracking</li>
+                        <li>Usage reporting and analytics</li>
+                        <li>Compliance monitoring</li>
+                        <li>License upload and management</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Usage Metering - 1.0.11 (26.2.0) -->
+            <div class="chart-detail" id="usage-metering-2620" data-version="26.2.0" data-also-version="26.0.6" style="display:none;">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <h3>IBM Usage Metering</h3>
+                        <span class="chart-version">v1.0.11</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-usage-metering-1.0.11.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+                <p class="chart-description">
+                    Manages usage metering and reporting for IBM Cloud Pak components.
+                    Provides detailed metrics for capacity planning and billing purposes.
+                </p>
+                <div class="chart-meta">
+                    <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">1.0.11</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.11</span></div>
+                    <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Namespace</span></div>
+                </div>
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-metering-2620">Features</button>
+                </div>
+                <div class="tab-content active" id="features-metering-2620">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Usage metrics collection</li>
+                        <li>Capacity planning data</li>
+                        <li>Billing and chargeback support</li>
+                        <li>Resource utilization tracking</li>
+                    </ul>
+                </div>
+            </div>
+
 
             <!-- ===================== 26.1.2 CHARTS (26.0.1 IF2) ===================== -->
 
@@ -847,7 +1200,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">4.2.26</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.26</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Cluster-wide</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -882,7 +1235,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">1.0.9</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.9</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Namespace</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -917,7 +1270,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">4.2.27</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.27</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Cluster-wide</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -952,7 +1305,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">1.0.10</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.10</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Namespace</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -971,8 +1324,137 @@ rbac:
 
             <!-- ===================== 26.0.x CHARTS (hidden by default) ===================== -->
 
+            <!-- Content Operator - 26.0.6 (26.0.0 IF6) -->
+            <div class="chart-detail" id="content-operator-26-0-6" data-version="26.0.6">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
+                        <h3>IBM Content Operator</h3>
+                        <span class="chart-version">v26.0.6</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-content-operator-26.0.6.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+
+                <p class="chart-description">
+                    Foundation for deploying IBM Content Cortex (CCx)—a comprehensive enterprise content management platform.
+                    Manages complete lifecycle of Content Platform Engine (CPE), Content Navigator (ICN), and integrated content services.
+                </p>
+
+                <div class="chart-meta">
+                    <div class="meta-item">
+                        <span class="meta-label">Chart Version:</span>
+                        <span class="meta-value">26.0.6</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">App Version:</span>
+                        <span class="meta-value">26.0.0</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Architecture:</span>
+                        <span class="meta-value">amd64, ppc64le</span>
+                    </div>
+                </div>
+
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-content-if6">Features</button>
+                    <button class="tab-button" data-tab="values-content-if6">Values</button>
+                </div>
+
+                <div class="tab-content active" id="features-content-if6">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Content Platform Engine (CPE) for high-performance content storage</li>
+                        <li>Content Navigator (ICN) for unified user experience</li>
+                        <li>GraphQL and REST APIs for modern integration</li>
+                        <li>Task Manager for workflow automation</li>
+                        <li>Enterprise Records Management</li>
+                        <li>Role-based redaction and access control</li>
+                    </ul>
+                </div>
+
+                <div class="tab-content" id="values-content-if6">
+                    <h4>Common Configuration Values</h4>
+                    <pre><code>crd:
+  install: true
+image:
+  repository: cp.icr.io/cp/icp4a-content-operator
+rbac:
+  createClusterRole: true
+  createClusterRoleBinding: true
+  enabled: true</code></pre>
+                </div>
+            </div>
+
+            <!-- AI Services Operator - 26.0.6 (26.0.0 IF6) -->
+            <div class="chart-detail" id="ai-services-operator-26-0-6" data-version="26.0.6">
+                <div class="chart-header">
+                    <div class="chart-title-group">
+                        <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
+                        <h3>IBM Content Cortex AI Services Operator</h3>
+                        <span class="chart-version">v26.0.6</span>
+                        <span class="scope-badge namespace">Namespace-scoped</span>
+                    </div>
+                    <a href="" class="btn btn-primary" download data-href-env="chartBase/charts/ibm-ccx-ai-services-operator-26.0.6.tgz">
+                        ⬇️ Download Chart
+                    </a>
+                </div>
+
+                <p class="chart-description">
+                    Deploys Core MCP server and Reasoning service with Navigator AI Agent. Enables intelligent content processing,
+                    agentic AI capabilities, and natural language interactions with enterprise content.
+                </p>
+
+                <div class="chart-meta">
+                    <div class="meta-item">
+                        <span class="meta-label">Chart Version:</span>
+                        <span class="meta-value">26.0.6</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">App Version:</span>
+                        <span class="meta-value">26.0.0</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Architecture:</span>
+                        <span class="meta-value">amd64</span>
+                    </div>
+                </div>
+
+                <div class="chart-tabs">
+                    <button class="tab-button active" data-tab="features-ai-if6">Features</button>
+                    <button class="tab-button" data-tab="values-ai-if6">Values</button>
+                </div>
+
+                <div class="tab-content active" id="features-ai-if6">
+                    <h4>Key Features</h4>
+                    <ul class="feature-list">
+                        <li>Core MCP (Model Context Protocol) server</li>
+                        <li>Reasoning service for intelligent decision-making</li>
+                        <li>Navigator AI Agent for agentic content interactions</li>
+                        <li>Natural language document processing</li>
+                        <li>Intelligent content classification and extraction</li>
+                        <li>AI-generated summaries and insights</li>
+                        <li>Secure credential management for AI providers</li>
+                    </ul>
+                </div>
+
+                <div class="tab-content" id="values-ai-if6">
+                    <h4>Common Configuration Values</h4>
+                    <pre><code>crd:
+  install: true
+image:
+  repository: cp.icr.io/cp/ibm-ccx-ai-services-operator
+rbac:
+  createClusterRole: true
+  createClusterRoleBinding: true
+  enabled: true</code></pre>
+                </div>
+            </div>
+
             <!-- Content Operator - 26.0.5 (26.0.0 IF5) -->
-            <div class="chart-detail" id="content-operator-26-0-5" data-version="26.0.5">
+            <div class="chart-detail" id="content-operator-26-0-5" data-version="26.0.5" style="display:none;">
                 <div class="chart-header">
                     <div class="chart-title-group">
                         <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
@@ -1036,7 +1518,7 @@ rbac:
             </div>
 
             <!-- AI Services Operator - 26.0.5 (26.0.0 IF5) -->
-            <div class="chart-detail" id="ai-services-operator-26-0-5" data-version="26.0.5">
+            <div class="chart-detail" id="ai-services-operator-26-0-5" data-version="26.0.5" style="display:none;">
                 <div class="chart-header">
                     <div class="chart-title-group">
                         <img src="./assets/ContentCortex.svg" alt="IBM Content Cortex" class="chart-operator-icon">
@@ -1805,7 +2287,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">4.2.27</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">4.2.27</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Cluster-wide</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -1840,7 +2322,7 @@ rbac:
                 </p>
                 <div class="chart-meta">
                     <div class="meta-item"><span class="meta-label">Chart Version:</span><span class="meta-value">1.0.10</span></div>
-                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.0</span></div>
+                    <div class="meta-item"><span class="meta-label">App Version:</span><span class="meta-value">1.0.10</span></div>
                     <div class="meta-item"><span class="meta-label">Scope:</span><span class="meta-value">Namespace</span></div>
                 </div>
                 <div class="chart-tabs">
@@ -1882,7 +2364,7 @@ rbac:
                     </div>
                     <div class="meta-item">
                         <span class="meta-label">App Version:</span>
-                        <span class="meta-value">4.2.0</span>
+                        <span class="meta-value">4.2.26</span>
                     </div>
                     <div class="meta-item">
                         <span class="meta-label">Release Date:</span>
@@ -1934,7 +2416,7 @@ rbac:
                     </div>
                     <div class="meta-item">
                         <span class="meta-label">App Version:</span>
-                        <span class="meta-value">1.0.0</span>
+                        <span class="meta-value">1.0.7</span>
                     </div>
                     <div class="meta-item">
                         <span class="meta-label">Release Date:</span>
