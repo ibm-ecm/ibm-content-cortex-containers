@@ -40,9 +40,7 @@ IBM Content Cortex is an enterprise content management platform that centralizes
 
 |    Release    |   Tag   | CASE Version |      Date      |
 |:-------------:|:-------:|:------------:|:--------------:|
-| CCX 26.2.0 GA | v26.2.0 |    26.2.0    | 12 / 11 / 2026 |
-| CCX 26.1.0 GA | v26.1.0 |    26.1.0    | 09 / 25 / 2026 |
-| CCX 26.0.0 GA | v26.0.0 |    26.0.0    | 06 / 26 / 2026 |
+| CCX 26.2.0 GA | v26.2.0 |    26.2.0    | 12 / 18 / 2026 |
 
 > **Note**: For iFix releases, detailed component versions, specific fixes, and new features, see the [**Releases**](https://github.com/ibm-ecm/ibm-content-cortex-containers/releases) tab.
 
