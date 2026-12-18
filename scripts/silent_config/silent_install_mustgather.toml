@@ -26,6 +26,16 @@ NAMESPACE = "<Required>"
 COLLECT_SENSITIVE_DATA = false
 
 # ####################################################
+# ##              Namespace Collection Scope         ##
+# ####################################################
+
+# true  - Collect everything in the namespace: all resources, custom resources and pod logs.
+#         Secrets and ConfigMaps are included only if COLLECT_SENSITIVE_DATA = true.
+# false - Collect only the operators and components selected below.
+# Valid values: [true; false]. Defaults to true if omitted.
+COLLECT_ALL_NAMESPACE_RESOURCES = true
+
+# ####################################################
 # ##           Content Operator Components          ##
 # ####################################################
 
@@ -81,6 +91,9 @@ LEGAL_HOLD = false
 
 # Redaction MCP Server.
 REDACTION = false
+
+# Guided Search MCP Server.
+GUIDED_SEARCH = false
 
 # ####################################################
 # ##    Enhanced Extraction (WDU) Operator Components ##

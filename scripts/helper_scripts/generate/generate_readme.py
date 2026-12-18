@@ -15,9 +15,23 @@ Provides documentation and usage instructions for each section of generated file
 
 import os
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Tuple
 from logging import Logger
 from datetime import datetime
+
+from .wdu_vault import WDU_OWNED_BY, resolve_vault_settings
+
+# WDU secrets stored in Vault: name -> (keys, secret store type, description)
+WDU_VAULT_SECRET_INFO = {
+    "ibm-ccx-wdu-providers-secret": (
+        "`provider_vars.yaml`", "secret", "WDU database connection configuration (YAML block)"),
+    "ibm-ccx-wdu-wxai-secret": (
+        "`wxai_vars.yaml`", "secret", "watsonx.ai connection configuration (YAML block)"),
+    "ibm-ccx-wdu-db-session-ssl-secret": (
+        "`ca.crt`, `tls.crt`, `tls.key`", "certificate", "TLS certificates for the session pooler"),
+    "ibm-ccx-wdu-db-transaction-ssl-secret": (
+        "`ca.crt`, `tls.crt`, `tls.key`", "certificate", "TLS certificates for the transaction pooler"),
+}
 
 
 class GenerateReadme:
@@ -103,6 +117,16 @@ class GenerateReadme:
         else:
             self._vault_enabled = str(vault_enabled_value).lower() == "true"
 
+        # Vault for WDU: ccx-deployment.toml wins when Content enables Vault, otherwise the
+        # [vault] table of ccx-wdu.toml (standalone WDU) is used. Same resolution as GenerateWDU.
+        self._deployment_vault_enabled = self._vault_enabled
+        self._wdu_vault_settings = resolve_vault_settings(
+            self._wdu_properties, self._deployment_properties, namespace
+        )
+        self._wdu_vault_enabled = bool(self._wdu_properties) and self._wdu_vault_settings.enabled
+        if self._wdu_vault_enabled:
+            self._vault_enabled = True
+
     def _log_info(self, message: str) -> None:
         """Log an info message if logger is available."""
         if self._logger:
@@ -147,6 +171,58 @@ class GenerateReadme:
         if not folder_path.exists():
             return []
         return sorted([f.name for f in folder_path.glob(pattern) if f.is_file() and f.name != "README.md"])
+
+    def _get_vault_connection(self) -> Tuple[str, str, str]:
+        """
+        Return (vault_url, vault_role, raw_vault_path) for the vault READMEs.
+
+        Content/AI Services settings come from ccx-deployment.toml. For a standalone WDU run
+        (Vault enabled only through the [vault] table of ccx-wdu.toml) the resolved WDU settings are used.
+        """
+        if self._deployment_vault_enabled or not self._wdu_vault_settings.enabled:
+            return (
+                self._deployment_properties.get("VAULT_URL", "https://vault.example.com"),
+                self._deployment_properties.get("VAULT_ROLE", f"{self._namespace}-role"),
+                self._deployment_properties.get("VAULT_PATH", "secret/data"),
+            )
+        settings = self._wdu_vault_settings
+        return (
+            settings.url or "https://vault.example.com",
+            settings.role or f"{self._namespace}-role",
+            settings.path,
+        )
+
+    def _get_wdu_vault_secret_names(self) -> List[str]:
+        """Names of the vault SPCs owned by the WDU operator (annotation ccx.ibm.com/owned-by)."""
+        spc_folder = self._generated_folder / "vault" / "secret-provider-classes"
+        return [
+            Path(spc_file).stem
+            for spc_file in self._get_file_list(spc_folder, "*.yaml")
+            if WDU_OWNED_BY in self._get_secret_ownership(spc_folder / spc_file)
+        ]
+
+    @staticmethod
+    def _example_secret_name(secret_names: List[str]) -> str:
+        """Secret name used in the generic vault command examples."""
+        if "ibm-fncm-secret" in secret_names:
+            return "ibm-fncm-secret"
+        if "ibm-ccx-wdu-providers-secret" in secret_names:
+            return "ibm-ccx-wdu-providers-secret"
+        wdu_names = [name for name in secret_names if name.startswith("ibm-ccx-wdu-")]
+        return wdu_names[0] if wdu_names else "ibm-fncm-secret"
+
+    @staticmethod
+    def _wdu_secret_table(secret_names: List[str]) -> str:
+        """Markdown table describing the WDU vault secrets that were generated."""
+        rows = [name for name in secret_names if name in WDU_VAULT_SECRET_INFO]
+        if not rows:
+            return ""
+        table = "| Secret | Keys | Type | Description |\n|--------|------|------|-------------|\n"
+        for name in rows:
+            keys, store_type, description = WDU_VAULT_SECRET_INFO[name]
+            table += f"| `{name}` | {keys} | `{store_type}` | {description} |\n"
+        return table
+
     def _get_secret_ownership(self, spc_file_path: Path) -> str:
         """
         Read the owned-by annotation from a SecretProviderClass YAML file.
@@ -1372,6 +1448,50 @@ All values are stored as strings in the ConfigMap's `data` section.
                 "for the full procedure."
             )
 
+        wdu_vault = self._wdu_vault_enabled
+        vault_secret_names = self._get_wdu_vault_secret_names() if wdu_vault else []
+        if wdu_vault and not vault_secret_names:
+            vault_secret_names = ["ibm-ccx-wdu-providers-secret"]
+
+        if wdu_vault:
+            # Secrets are SecretProviderClasses backed by HashiCorp Vault (see vault/README.md).
+            secret_rows = ""
+            for name in vault_secret_names:
+                keys, store_type, description = WDU_VAULT_SECRET_INFO.get(
+                    name, ("", "secret", "WDU secret stored in Vault"))
+                secret_rows += (
+                    f"| 2 | `vault/json-data/{name}.json` | Vault JSON | {description}; keys: {keys}. "
+                    f"Import into Vault, then delete the file |\n"
+                    f"| 2 | `vault/secret-provider-classes/{name}.yaml` | `SecretProviderClass` | "
+                    f"Mounts `{name}` from Vault (`{store_type}`) |\n"
+                )
+            secret_note = (
+                "> **🔐 Vault enabled:** the WDU user-defined secrets are stored in HashiCorp Vault and "
+                "mounted by the Secrets Store CSI driver. No `secrets/ibm-ccx-wdu-*.yaml` or "
+                "`ssl/ibm-ccx-wdu-*.yaml` Kubernetes Secret files are generated for them. "
+                "See [`vault/README.md`](vault/README.md) for the Vault import and the "
+                "`wdu-operator-vault-values.yaml` Helm values file.\n"
+                ">\n"
+                "> The CA secret `ccx-wdu-pg-ca` (IBM CNPG) is created by the IBM PG operator and is not "
+                "stored in Vault."
+            )
+        else:
+            secret_rows = (
+                "| 2 | `secrets/ibm-ccx-wdu-providers-secret.yaml` | `Secret` | WDU DB connection config (`provider_vars.yaml` block scalar) |\n"
+                "| 2b | `ssl/ibm-ccx-wdu-db-session-ssl-secret.yaml` | `Secret` | TLS certificates for session-pooler (ca.crt, tls.crt, tls.key) |\n"
+                "| 2b | `ssl/ibm-ccx-wdu-db-transaction-ssl-secret.yaml` | `Secret` | TLS certificates for transaction-pooler (ca.crt, tls.crt, tls.key) |\n"
+                "| 2b | `secrets/ccx-wdu-pg-ca.yaml` | `Secret` | Same CA cert — operator-hardcoded volume mount name |\n"
+            )
+            secret_note = (
+                "> ⚠️  **The `ccx-wdu-pg-ca` secret is not a typo.** The WDU operator hardcodes this volume-mount\n"
+                "> name regardless of what `SESSION_SSL_SECRET_NAME` / `TRANSACTION_SSL_SECRET_NAME` are set to.\n"
+                "> All three CA secrets (2b) contain the same `ca.crt` content."
+            )
+
+        embed_target = "Vault JSON files" if wdu_vault else "secrets"
+        embed_steps = "step 2" if wdu_vault else "steps 2 and 2b"
+        json_file_list = " ".join(f"{name}.json" for name in vault_secret_names)
+
         content = f"""# Enhanced Extraction (WDU) — Generated Artifacts
 
 ## Overview
@@ -1395,16 +1515,10 @@ Understanding (WDU / Enhanced Extraction) and the correct order in which to appl
 | # | File | Kind | Description |
 |---|------|------|-------------|
 | 1 | `ibm_pg_cluster_wdu_cr.yaml` | `Cluster` (CNPG) | Creates the PostgreSQL cluster for WDU (internal path only) |
-| 2 | `secrets/ibm-ccx-wdu-providers-secret.yaml` | `Secret` | WDU DB connection config (`provider_vars.yaml` block scalar) |
-| 2b | `ssl/ibm-ccx-wdu-db-session-ssl-secret.yaml` | `Secret` | TLS certificates for session-pooler (ca.crt, tls.crt, tls.key) |
-| 2b | `ssl/ibm-ccx-wdu-db-transaction-ssl-secret.yaml` | `Secret` | TLS certificates for transaction-pooler (ca.crt, tls.crt, tls.key) |
-| 2b | `secrets/ccx-wdu-pg-ca.yaml` | `Secret` | Same CA cert — operator-hardcoded volume mount name |
-| 3 | `configmaps/ibm-ccx-wdu-config.yaml` | `ConfigMap` | Ties all secret names together; read by the WDU CR |
+{secret_rows}| 3 | `configmaps/ibm-ccx-wdu-config.yaml` | `ConfigMap` | Ties all secret names together; read by the WDU CR |
 | 4 | `ibm_wdu_cr_production.yaml` | `CCXWDUServices` | The main WDU operator CR — apply **last** |
 
-> ⚠️  **The `ccx-wdu-pg-ca` secret is not a typo.** The WDU operator hardcodes this volume-mount
-> name regardless of what `SESSION_SSL_SECRET_NAME` / `TRANSACTION_SSL_SECRET_NAME` are set to.
-> All three CA secrets (2b) contain the same `ca.crt` content.
+{secret_note}
 
 ---
 
@@ -1436,7 +1550,7 @@ kubectl get clusters.pg.ibm.com ccx-wdu-pg -n $NS -w
 
 > **Note:** During `generate` mode (`prerequisites.py generate`), the script
 > fetches the CNPG CA cert and `app` user password live from the cluster and
-> embeds them directly into the generated secrets (steps 2 and 2b below).
+> embeds them directly into the generated {embed_target} ({embed_steps} below).
 > You do **not** need to extract them manually.
 
 ---
@@ -1457,7 +1571,46 @@ TLS certificates were read from the per-pooler subdirectories on disk:
 
 """
 
-        content += f"""\
+        if wdu_vault:
+            vault_dir = "vault"
+            content += f"""\
+### Step 2 — Import the WDU secrets into Vault and apply the SecretProviderClasses
+
+The WDU secrets are not generated as Kubernetes Secrets. Import each JSON file into Vault, then
+apply the matching `SecretProviderClass` resources (full instructions in
+[`{vault_dir}/README.md`]({vault_dir}/README.md)):
+
+```bash
+cd {vault_dir}/json-data
+for json_file in {json_file_list}; do
+    vault kv put <vault-path>/$(basename "$json_file" .json) @$json_file
+done
+cd ../secret-provider-classes
+kubectl apply -f . -n $NS
+```
+
+Delete the JSON files from disk after the import.
+
+---
+
+### Step 2b — Deploy the WDU operator with Vault enabled
+
+Create `wdu-operator-vault-values.yaml` from the **WDU Operator Deployment** section of
+[`{vault_dir}/README.md`]({vault_dir}/README.md) and upgrade the WDU operator Helm release
+with `--values wdu-operator-vault-values.yaml`. The operator then mounts the secrets from
+`/tmp/secrets/<secret-name>/` and `/tmp/certificates/<secret-name>/`.
+"""
+            if use_cnpg:
+                content += """
+The CNPG CA secret `ccx-wdu-pg-ca` is created by the IBM PG operator and stays a Kubernetes Secret.
+"""
+            content += """
+---
+
+### Step 3 — Apply the ConfigMap
+"""
+        else:
+            content += f"""\
 ### Step 2 — Apply the providers secret
 
 ```bash
@@ -1480,6 +1633,9 @@ kubectl apply -f secrets/ccx-wdu-pg-ca.yaml -n $NS
 ---
 
 ### Step 3 — Apply the ConfigMap
+"""
+
+        content += f"""\
 
 ```bash
 kubectl apply -f configmaps/ibm-ccx-wdu-config.yaml -n $NS
@@ -1758,6 +1914,18 @@ kubectl wait cluster/ccx-wdu-pg -n {self._namespace} \\
   --for=jsonpath='{{.status.readyInstances}}'=1 \\
   --timeout=900s
 
+"""
+                if self._wdu_vault_enabled:
+                    content += f"""
+# Once the cluster is Ready, the WDU secrets are stored in Vault (not in secrets/):
+# import vault/json-data/ibm-ccx-wdu-*.json into Vault and apply
+# vault/secret-provider-classes/ibm-ccx-wdu-*.yaml (see vault/README.md).
+# The CNPG CA secret ccx-wdu-pg-ca is created by the IBM PG operator.
+# ConfigMap (ties all secret names together; must exist before the CR)
+kubectl apply -f configmaps/ibm-ccx-wdu-config.yaml -n {self._namespace}
+"""
+                else:
+                    content += f"""
 # Once the cluster is Ready, apply WDU secrets in order:
 # Providers secret (WDU DB connection config — provider_vars.yaml block scalar)
 kubectl apply -f secrets/ibm-ccx-wdu-providers-secret.yaml -n {self._namespace}
@@ -1914,14 +2082,13 @@ For issues:
         if not json_files and not spc_files:
             return True
 
-        vault_url = self._deployment_properties.get("VAULT_URL", "https://vault.example.com")
-        vault_role = self._deployment_properties.get("VAULT_ROLE", f"{self._namespace}-role")
-        raw_vault_path = self._deployment_properties.get("VAULT_PATH", "secret/data")
+        vault_url, vault_role, raw_vault_path = self._get_vault_connection()
         # "vault kv put" will automatically add the "/data" in the path
         # so we should remove "/data" if it is part of path (eg. use "vault kv put secret/ccx/my-secret")
         vault_path = "/".join(
             segment for segment in raw_vault_path.split("/") if segment != "data"
         )
+        example_secret = self._example_secret_name([Path(f).stem for f in json_files])
 
         content = f"""# HashiCorp Vault Integration
 
@@ -2112,6 +2279,61 @@ helm upgrade ibm-ai-services-operator \\
 - Certificates: `/tmp/certificates/<secret-name>/`
 """
 
+        # WDU (Enhanced Extraction) section: SPCs whose owned-by annotation is the WDU operator.
+        # Content/AI Services filters above use 'content-operator' / 'ai-services-operator', which
+        # the WDU owned-by value (ibm-ccx-wdu-services-operator) does not contain.
+        wdu_secret_names = self._get_wdu_vault_secret_names()
+        wdu_json_files = [f for f in json_files if f.replace('.json', '') in wdu_secret_names]
+        if wdu_secret_names:
+            wdu_secrets_yaml = []
+            for secret_name in wdu_secret_names:
+                secret_type = WDU_VAULT_SECRET_INFO.get(secret_name, (None, None, None))[1]
+                if secret_type is None:
+                    secret_type = 'certificate' if ('ssl' in secret_name or 'cert' in secret_name) else 'secret'
+                wdu_secrets_yaml.append(f"    - name: {secret_name}")
+                wdu_secrets_yaml.append(f"      type: {secret_type}")
+
+            content += f"""
+#### WDU Operator Deployment (Enhanced Extraction)
+
+The following secrets are stored in Vault for the WDU operator:
+
+{self._wdu_secret_table(wdu_secret_names)}
+Create a values file `wdu-operator-vault-values.yaml`:
+
+```yaml
+vault:
+  certificatesMountPath: /tmp/certificates
+  enabled: true
+  secrets:
+"""
+            for secret_line in wdu_secrets_yaml:
+                content += f"{secret_line}\n"
+            content += f"""  secretsMountPath: /tmp/secrets
+```
+
+Deploy with Helm:
+
+```bash
+helm upgrade ibm-wdu-operator \\
+  oci://cp.icr.io/cp/ibm-ccx-wdu-services-operator \\
+  --namespace {self._namespace} \\
+  --values wdu-operator-vault-values.yaml
+```
+
+**Note**: The operator will mount secrets from Vault at:
+- Credentials: `/tmp/secrets/<secret-name>/`
+- Certificates: `/tmp/certificates/<secret-name>/`
+
+The generated WDU CR (`ibm_wdu_cr_production.yaml`) sets
+`spec.shared_configuration.sc_vault_configuration.enable_external_secret_store: true`.
+Apply `configmaps/ibm-ccx-wdu-config.yaml` and the WDU CR after the operator is deployed.
+
+**Secrets that stay as Kubernetes Secrets**: the operator-created `ccx-wdu-pg-ca` (IBM CNPG), and the
+Model Gateway, IBM CNPG and IBM Redis secrets are not stored in Vault. Apply them from `secrets/` as described in the
+generated root README.
+"""
+
         content += f"""
 
 ## Generated Secrets
@@ -2120,14 +2342,17 @@ helm upgrade ibm-ai-services-operator \\
 
 """
 
-        # Categorize secrets
-        cpe_secrets = [f for f in json_files if 'fncm' in f or 'cpe' in f.lower()]
-        ban_secrets = [f for f in json_files if 'ban' in f or 'navigator' in f.lower()]
-        ldap_secrets = [f for f in json_files if 'ldap' in f]
-        ssl_secrets = [f for f in json_files if 'ssl' in f]
-        idp_secrets = [f for f in json_files if 'idp' in f]
-        ai_secrets = [f for f in json_files if 'ai-services' in f or 'providers' in f]
-        other_secrets = [f for f in json_files if f not in cpe_secrets + ban_secrets + ldap_secrets + ssl_secrets + idp_secrets + ai_secrets]
+        # Categorize secrets (WDU secrets are listed separately so that 'providers' and 'ssl'
+        # do not mix them with AI Services and Content secrets)
+        wdu_secrets = wdu_json_files
+        non_wdu_json_files = [f for f in json_files if f not in wdu_secrets]
+        cpe_secrets = [f for f in non_wdu_json_files if 'fncm' in f or 'cpe' in f.lower()]
+        ban_secrets = [f for f in non_wdu_json_files if 'ban' in f or 'navigator' in f.lower()]
+        ldap_secrets = [f for f in non_wdu_json_files if 'ldap' in f]
+        ssl_secrets = [f for f in non_wdu_json_files if 'ssl' in f]
+        idp_secrets = [f for f in non_wdu_json_files if 'idp' in f]
+        ai_secrets = [f for f in non_wdu_json_files if 'ai-services' in f or 'providers' in f]
+        other_secrets = [f for f in non_wdu_json_files if f not in cpe_secrets + ban_secrets + ldap_secrets + ssl_secrets + idp_secrets + ai_secrets]
 
         if cpe_secrets:
             content += f"**CPE Secrets** ({len(cpe_secrets)}):\n"
@@ -2156,6 +2381,12 @@ helm upgrade ibm-ai-services-operator \\
         if ai_secrets:
             content += f"**AI Services Secrets** ({len(ai_secrets)}):\n"
             for secret in ai_secrets:
+                content += f"- {secret}\n"
+            content += "\n"
+
+        if wdu_secrets:
+            content += f"**Enhanced Extraction (WDU) Secrets** ({len(wdu_secrets)}):\n"
+            for secret in wdu_secrets:
                 content += f"- {secret}\n"
             content += "\n"
 
@@ -2196,7 +2427,7 @@ Each SecretProviderClass maps to a corresponding JSON file and mounts secrets as
 vault kv list {vault_path}
 
 # Get a specific secret
-vault kv get {vault_path}/ibm-fncm-secret
+vault kv get {vault_path}/{example_secret}
 ```
 
 ### Check SecretProviderClass
@@ -2206,7 +2437,7 @@ vault kv get {vault_path}/ibm-fncm-secret
 kubectl get secretproviderclass -n {self._namespace}
 
 # Describe a specific one
-kubectl describe secretproviderclass ibm-fncm-secret -n {self._namespace}
+kubectl describe secretproviderclass {example_secret} -n {self._namespace}
 ```
 
 ### Check CSI Driver
@@ -2283,13 +2514,14 @@ kubectl logs -n kube-system -l app=secrets-store-csi-driver
         if not files:
             return True
 
-        vault_url = self._deployment_properties.get("VAULT_URL", "https://vault.example.com")
-        raw_vault_path = self._deployment_properties.get("VAULT_PATH", "secret/data")
+        _vault_url, _vault_role, raw_vault_path = self._get_vault_connection()
         # "vault kv put" will automatically add the "/data" in the path
         # so we should remove "/data" if it is part of path (eg. use "vault kv put secret/ccx/my-secret")
         vault_path = "/".join(
             segment for segment in raw_vault_path.split("/") if segment != "data"
         )
+        wdu_secret_names = [name for name in self._get_wdu_vault_secret_names() if f"{name}.json" in files]
+        example_secret = self._example_secret_name([Path(f).stem for f in files])
 
         content = f"""# Vault JSON Data Files
 
@@ -2329,7 +2561,7 @@ done
 
 ```bash
 # Import a specific secret
-vault kv put {vault_path}/ibm-fncm-secret @ibm-fncm-secret.json
+vault kv put {vault_path}/{example_secret} @{example_secret}.json
 ```
 
 ### Verify Import
@@ -2339,7 +2571,7 @@ vault kv put {vault_path}/ibm-fncm-secret @ibm-fncm-secret.json
 vault kv list {vault_path}
 
 # Get a specific secret
-vault kv get {vault_path}/ibm-fncm-secret
+vault kv get {vault_path}/{example_secret}
 ```
 
 ## Security Notes
@@ -2376,8 +2608,9 @@ Each JSON file contains key-value pairs that will be stored in Vault:
         if not files:
             return True
 
-        vault_url = self._deployment_properties.get("VAULT_URL", "https://vault.example.com")
-        vault_role = self._deployment_properties.get("VAULT_ROLE", f"{self._namespace}-role")
+        vault_url, vault_role, _raw_vault_path = self._get_vault_connection()
+        wdu_secret_names = [name for name in self._get_wdu_vault_secret_names() if f"{name}.yaml" in files]
+        example_secret = self._example_secret_name([Path(f).stem for f in files])
 
         content = f"""# SecretProviderClass Definitions
 
@@ -2418,10 +2651,10 @@ kubectl get secretproviderclass -n {self._namespace}
 
 ```bash
 # Apply a specific SecretProviderClass
-kubectl apply -f ibm-fncm-secret.yaml -n {self._namespace}
+kubectl apply -f {example_secret}.yaml -n {self._namespace}
 
 # Check status
-kubectl describe secretproviderclass ibm-fncm-secret -n {self._namespace}
+kubectl describe secretproviderclass {example_secret} -n {self._namespace}
 ```
 
 ## How It Works
@@ -2448,7 +2681,7 @@ Before applying these resources:
 kubectl get secretproviderclass -n {self._namespace}
 
 # View SecretProviderClass details
-kubectl describe secretproviderclass ibm-fncm-secret -n {self._namespace}
+kubectl describe secretproviderclass {example_secret} -n {self._namespace}
 
 # Check pod volume mounts (after deployment)
 kubectl describe pod <pod-name> -n {self._namespace}

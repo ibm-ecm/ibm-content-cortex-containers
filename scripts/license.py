@@ -3,7 +3,9 @@ import typer
 from helper_scripts.license.setup.gather import GatherOptions
 from helper_scripts.license.validate.validate import run
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 

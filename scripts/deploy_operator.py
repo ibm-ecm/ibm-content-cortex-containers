@@ -66,15 +66,6 @@ from helper_scripts.utilities.kubernetes_utilites import KubernetesUtilities
 
 from packaging.version import Version as _PkgVersion, InvalidVersion as _InvalidVersion
 
-def _read_product_version() -> str:
-    """Read VERSION from version.toml for the CLI header and --version flag."""
-    try:
-        _toml_path = Path(__file__).parent.parent / "version.toml"
-        _data = toml.loads(_toml_path.read_text(encoding="utf-8"))
-        return _data.get("VERSION", "26.0.0").split("-")[0]
-    except Exception:
-        return "26.0.0"
-
 def _parse_version(version_str: str) -> _PkgVersion:
     """
     Parse a version string using PEP 440 semantics (via the ``packaging`` library).
@@ -91,7 +82,9 @@ def _parse_version(version_str: str) -> _PkgVersion:
     except _InvalidVersion:
         return _PkgVersion("0.0.0")
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 state = {

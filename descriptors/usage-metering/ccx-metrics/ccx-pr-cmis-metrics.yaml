@@ -15,7 +15,7 @@ metadata:
   namespace: REPLACE_NAMESPACE
 spec:
   mappingId: cmisdeployment000000000001
-  processing: LAST
+  processing: ADD
   repeat: true
   breakdownDefs:
     - breakdownBy:
@@ -31,7 +31,7 @@ spec:
         - cmis_document_upload
         - cmis_document_read
       source: metricQuantity
-      processing: LAST
+      processing: ADD
   data:
     componentId: 3191c7cdc4c8413dafaaad1f180e4ce8
     componentName: IBM ECM CMIS

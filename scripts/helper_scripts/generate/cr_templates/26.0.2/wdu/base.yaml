@@ -63,6 +63,11 @@ spec:
     ## Optional: You can specify a profile size - valid values are small,medium,large - default is small.
     sc_deployment_profile_size: "small"
 
+    ## This optional parameter is used to enable the integration with external secret store such as HashiCorp Vault. If the parameter is not defined, then the default value is "false".
+    ## Set this flag to "true" if you plan to integrate with external secret store for WDU application.
+    sc_vault_configuration:
+      enable_external_secret_store: false
+
     ## The platform to be deployed specified by the user.  Possible values are: OCP and other.
     sc_deployment_platform: "<Required>"
 

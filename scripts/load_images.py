@@ -46,7 +46,9 @@ from helper_scripts.utilities.interface import clear, display_issues, display_pr
 from helper_scripts.utilities.questionary_utils import prompt_flatten_path
 from helper_scripts.utilities.utilities import validate_image_details_file, prereq_checks, read_version_toml
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 
@@ -279,9 +281,9 @@ def generate_cncf_images():
     if os.path.exists(extract._redis_images_txt_path):
         extract.parse_images_txt(extract._redis_images_txt_path)
 
-    # CNPG operator + operand images (pg-16, pg-17, pg-18, pg-pooler, bundle, catalog)
-    if os.path.exists(extract._cnpg_operator_path):
-        extract.parse_operator_template(extract._cnpg_operator_path, "ibm-pg-operator")
+    # CNPG operator + operand images (pg-16, pg-17, pg-18, pg-pooler; bundle/catalog are skipped).
+    # The operator image comes from images.txt, not cnpg/operator.yaml: the descriptor carries a
+    # "<Required: ...@sha256:DIGEST>" placeholder, and images.txt has the real digest-pinned reference.
     if os.path.exists(extract._cnpg_images_txt_path):
         extract.parse_images_txt(extract._cnpg_images_txt_path)
 

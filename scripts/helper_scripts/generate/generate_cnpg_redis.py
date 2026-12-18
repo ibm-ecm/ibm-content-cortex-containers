@@ -88,6 +88,13 @@ from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import LiteralScalarString, SingleQuotedScalarString
 
 from .private_registry import RegistryConfig, apply_pooler_registry, apply_redis_registry
+from .wdu_vault import (
+    SECRET_STORE_TYPE_SECRET,
+    VaultSettings,
+    resolve_vault_settings,
+    write_json,
+    write_spc,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -223,6 +230,16 @@ class GenerateCNPGRedis:
         self._generate_folder.mkdir(parents=True, exist_ok=True)
         self._secrets_folder = self._generate_folder / "secrets"
         self._secrets_folder.mkdir(parents=True, exist_ok=True)
+
+        # Resolve Vault configuration for WDU
+        self._vault_settings = resolve_vault_settings(
+            self._wdu_props, self._deployment_properties, self._namespace
+        )
+        self._vault_enabled = self._vault_settings.enabled
+
+        self._vault_folder = self._generate_folder / "vault"
+        self._vault_json_folder = self._vault_folder / "json-data"
+        self._vault_spc_folder = self._vault_folder / "secret-provider-classes"
 
         # CR template paths
         _tmpl_base = (
@@ -953,6 +970,32 @@ class GenerateCNPGRedis:
                 f"      path: /results\n"
             )
 
+            if self._vault_enabled:
+                spc_file = write_spc(
+                    settings=self._vault_settings,
+                    namespace=self._namespace,
+                    secret_name=WDU_PROVIDERS_SECRET_NAME,
+                    secret_keys=["provider_vars.yaml"],
+                    secret_store_type=SECRET_STORE_TYPE_SECRET,
+                    folder=str(self._vault_spc_folder),
+                )
+                json_file = write_json(
+                    settings=self._vault_settings,
+                    namespace=self._namespace,
+                    secret_name=WDU_PROVIDERS_SECRET_NAME,
+                    data={"provider_vars.yaml": provider_vars_content},
+                    folder=str(self._vault_json_folder),
+                )
+                self._generated_files.append(
+                    ("WDU Providers SPC", Path(spc_file), os.path.getsize(spc_file))
+                )
+                self._generated_files.append(
+                    ("WDU Providers Vault JSON", Path(json_file), os.path.getsize(json_file))
+                )
+                self._log_info(f"Generated WDU providers SPC: {spc_file}")
+                self._log_info(f"Generated WDU providers Vault JSON: {json_file}")
+                return True
+
             secret = {
                 "apiVersion": "v1",
                 "kind": "Secret",
@@ -1155,6 +1198,14 @@ class GenerateCNPGRedis:
     # ------------------------------------------------------------------
     # Accessors
     # ------------------------------------------------------------------
+
+    @property
+    def vault_settings(self) -> VaultSettings:
+        return self._vault_settings
+
+    @property
+    def vault_enabled(self) -> bool:
+        return self._vault_enabled
 
     def get_generated_files(self) -> List[Tuple[str, Path, int]]:
         """Return list of (label, path, size) for all generated files."""

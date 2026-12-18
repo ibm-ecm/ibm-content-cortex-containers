@@ -3512,8 +3512,11 @@ class Validate:
         console = Console()
         generated_folder = os.path.join(os.getcwd(), "generatedFiles", self._namespace)
         
-        # Check if Vault is enabled
+        # Check if Vault is enabled.
+        # For WDU-only deployments deploy_prop is empty; fall back to the WDU [vault] section.
         vault_enabled = self._deploy_prop.get("VAULT_ENABLED", False)
+        if not vault_enabled:
+            vault_enabled = self._wdu_prop.get("vault", {}).get("VAULT_ENABLED", False)
 
         # Display header with vault status
         header = Text()
@@ -3539,11 +3542,12 @@ class Validate:
                 self._logger.warning(f"Vault SecretProviderClass folder not found: {vault_spc_folder}")
                 console.print(f"[yellow]⚠[/yellow] Vault folder not found: [yellow]{vault_spc_folder}[/yellow]")
         
-        # Since Model Gateway and WDU does not support Vault this block also needs to be executed
-        # Apply secrets from main secrets folder
+        # Always apply the secrets/ folder.
+        # Model Gateway and CNPG/Redis secrets are always K8s Secrets (Vault not supported).
+        # In vault mode, secrets/ contains only MG/Redis K8s secrets (WDU/Content SPCs live
+        # in vault/secret-provider-classes instead); applying an empty folder is harmless.
         secrets_folder = os.path.join(generated_folder, "secrets")
         if os.path.exists(secrets_folder):
-            # Apply regular secrets when Vault is disabled
             self.auto_apply_all_secrets_in_folder(folder_path=secrets_folder)
 
         # Apply SSL secrets

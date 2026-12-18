@@ -18,10 +18,37 @@ spec:
           path: '.spec.template.spec.containers[?(@.name=="ibm-core-mcp-server-deploy")].resources'
           selector: core_mcp_server
         ownerPath: .spec.core_mcp_server_configuration.resources
+      - owned:
+          apiVersion: apps/v1
+          kind: Deployment
+          path: '.spec.template.spec.containers[?(@.name=="ibm-guided-search-mcp-server-deploy")].resources'
+          selector: guided_search_mcp_server
+        ownerPath: .spec.guided_search_mcp_server_configuration.resources
+      - owned:
+          apiVersion: apps/v1
+          kind: Deployment
+          path: '.spec.template.spec.containers[?(@.name=="ibm-legal-hold-mcp-server-deploy")].resources'
+          selector: legal_hold_mcp_server
+        ownerPath: .spec.legal_hold_mcp_server_configuration.resources
+      - owned:
+          apiVersion: apps/v1
+          kind: Deployment
+          path: '.spec.template.spec.containers[?(@.name=="ibm-redaction-mcp-server-deploy")].resources'
+          selector: redaction_mcp_server
+        ownerPath: .spec.redaction_mcp_server_configuration.resources
     selectors:
       core_mcp_server:
         matchLabels:
           app.kubernetes.io/name: ibm-core-mcp-server-deploy
+      guided_search_mcp_server:
+        matchLabels:
+          app.kubernetes.io/name: ibm-guided-search-mcp-server-deploy
+      legal_hold_mcp_server:
+        matchLabels:
+          app.kubernetes.io/name: ibm-legal-hold-mcp-server-deploy
+      redaction_mcp_server:
+        matchLabels:
+          app.kubernetes.io/name: ibm-redaction-mcp-server-deploy
       reasoning-service:
         matchLabels:
           app.kubernetes.io/name: ibm-reasoning-service-deploy

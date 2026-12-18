@@ -52,6 +52,7 @@ class Upgrade:
         self._namespace = self._setup.namespace
         self._cr_present = True
         self._ai_services_cr_present = True
+        self._wdu_cr_present = True
         self._operator_present = True
         self._selected_license = selected_license
 
@@ -67,6 +68,12 @@ class Upgrade:
         if not ai_cr_details:
             self._ai_services_cr_present = False
             self._logger.info(f"No CCXAIServices Custom Resource found in '{self._namespace}'.")
+
+        # checking if Enhanced Extraction (CCXWDUServices) custom resource exists
+        wdu_cr_details = self._kube.get_wdu_cr(namespace=self._namespace, logger=self._logger)
+        if not wdu_cr_details:
+            self._wdu_cr_present = False
+            self._logger.info(f"No CCXWDUServices Custom Resource found in '{self._namespace}'.")
 
         # checking if operator exists
         # Check for subscription regardless of platform (OLM can be used on both OCP and CNCF)
@@ -120,6 +127,7 @@ class Upgrade:
         self._current_cr_template_save_location = ""
         self._updated_cr_template_save_location = ""
         self._updated_ai_cr_template_save_location = ""
+        self._updated_wdu_cr_template_save_location = ""
         self._networkwork_policy_save_location = os.path.join(os.getcwd(), "CCxUpgrade", self._namespace, "NetworkPolicies")
         self._networkwork_policy_ingress_save_location= os.path.join(self._networkwork_policy_save_location, "Ingress")
         self._networkwork_policy_egress_save_location = os.path.join(self._networkwork_policy_save_location, "Egress")
@@ -164,6 +172,7 @@ class Upgrade:
 
         self._updates_list = []
         self._ai_updates_list = []
+        self._wdu_updates_list = []
 
     def _detect_operand_crs(self) -> list:
         """
@@ -236,6 +245,18 @@ class Upgrade:
     @property
     def updated_ai_cr_template_save_location(self):
         return self._updated_ai_cr_template_save_location
+
+    @property
+    def updated_wdu_cr_template_save_location(self):
+        return self._updated_wdu_cr_template_save_location
+
+    @property
+    def wdu_cr_present(self):
+        return self._wdu_cr_present
+
+    @property
+    def wdu_updates_list(self):
+        return self._wdu_updates_list
 
     @property
     def cr_present(self):
@@ -1053,7 +1074,7 @@ class Upgrade:
     # Function to prepare the upgrade CR and save it in the .tmp folder
     def prepare_upgrade_cr(self):
         """
-        Prepare upgrade CRs for content and/or AI Services deployments.
+        Prepare upgrade CRs for content, AI Services and/or Enhanced Extraction (WDU) deployments.
 
         Downloads the current deployed CR(s), backs up any existing CCxUpgrade
         folder, generates updated CR files with target version/license values,
@@ -1126,6 +1147,9 @@ class Upgrade:
 
         # ── AI Services CR: fetch, save deployed copy, generate updated copy ─
         self._prepare_ai_services_upgrade_cr(upgrade_version)
+
+        # ── Enhanced Extraction (WDU) CR: fetch, save deployed copy, generate updated copy ─
+        self._prepare_wdu_upgrade_cr(upgrade_version)
 
         # ── Model Gateway / Redis CRs: save deployed copy, plan version patch ─
         self._prepare_operand_cr_upgrades(upgrade_version)
@@ -1328,6 +1352,84 @@ class Upgrade:
             self._logger.exception(
                 "Exception while preparing AI Services upgrade CR", e)
 
+    def _prepare_wdu_upgrade_cr(self, upgrade_version: str):
+        """
+        Fetch the deployed CCXWDUServices CR, save it as a backup, apply
+        surgical version updates, and save the upgraded copy.
+
+        Mirrors _prepare_ai_services_upgrade_cr(): only the release label and
+        spec.appVersion are taken from the full CR template and the status
+        field is removed; every other customer-configured value is preserved.
+        If no CCXWDUServices CR exists the method returns without error.
+
+        Args:
+            upgrade_version: Target version string with dots removed (e.g. "2620").
+        """
+        try:
+            wdu_cr = self._kube.get_wdu_cr(self._namespace, self._logger)
+            if not wdu_cr:
+                self._logger.info(
+                    "No CCXWDUServices CR found in namespace — skipping WDU CR upgrade")
+                return
+
+            # ── Read target version values from the full CR template ──────────
+            target_app_version = None
+            target_release = None
+            wdu_template_path = self.required_file_paths.get("ibm_wdu_services_full_cr.yaml", "")
+            if wdu_template_path and os.path.exists(wdu_template_path):
+                try:
+                    with open(wdu_template_path, "r") as _f:
+                        wdu_full_template = yaml.safe_load(_f)
+                    target_release = wdu_full_template["metadata"]["labels"].get("release")
+                    target_app_version = wdu_full_template["spec"].get("appVersion")
+                    self._logger.info(
+                        f"Loaded WDU full CR template: release={target_release}, "
+                        f"appVersion={target_app_version}")
+                except Exception as e:
+                    self._logger.warning(f"Could not read WDU full CR template: {e}")
+            else:
+                self._logger.warning(
+                    "ibm_wdu_services_full_cr.yaml not found in required_file_paths — "
+                    "version fields will not be updated")
+
+            wdu_update_list: list = []
+
+            # ── Start from the deployed CR — surgical updates only ────────────
+            updated_wdu_cr = copy.deepcopy(wdu_cr)
+
+            if target_release and is_key_present(updated_wdu_cr, "release"):
+                updated_wdu_cr["metadata"]["labels"]["release"] = target_release
+                wdu_update_list.append(f"Updated release label to {target_release}")
+
+            if target_app_version and is_key_present(updated_wdu_cr, "appVersion"):
+                updated_wdu_cr["spec"]["appVersion"] = target_app_version
+                wdu_update_list.append(f"Updated appVersion to {target_app_version}")
+
+            if is_key_present(updated_wdu_cr, "status"):
+                updated_wdu_cr.pop("status")
+                wdu_update_list.append("Removed status field")
+
+            os.makedirs(self._cr_template_save_location, exist_ok=True)
+
+            # ── Save deployed (current) copy ──────────────────────────────────
+            deployed_path = os.path.join(
+                self._cr_template_save_location, "wdu_deployed_cr.yaml")
+            write_yaml_to_file(wdu_cr, deployed_path)
+            self._logger.info(f"Saved deployed WDU CR to {deployed_path}")
+
+            # ── Save upgraded copy and record path for apply phase ────────────
+            upgraded_path = os.path.join(
+                self._cr_template_save_location, f"wdu_{upgrade_version}_cr.yaml")
+            write_yaml_to_file(updated_wdu_cr, upgraded_path)
+            self._logger.info(f"Saved upgraded WDU CR to {upgraded_path}")
+            self._updated_wdu_cr_template_save_location = upgraded_path
+
+            self._wdu_updates_list = wdu_update_list
+            self._logger.info(f"WDU CR upgrade prepared. Updates: {wdu_update_list}")
+
+        except Exception as e:
+            self._logger.exception(
+                "Exception while preparing WDU upgrade CR", e)
 
     def _generate_metrics_yamls(self, cr_data):
         """
@@ -1463,11 +1565,11 @@ class Upgrade:
     # IF CR is to be updated then we will scale pods down , apply the latest CR and then upgrade the operator
     def apply_upgraded_cr(self, progress=None):
         """
-        Apply upgraded Custom Resources (FNCMCluster and/or CCXAIServices) with
+        Apply upgraded Custom Resources (FNCMCluster, CCXAIServices and/or CCXWDUServices) with
         live table progress tracking, then apply metering metrics.
 
         The FNCMCluster CR apply is fatal on failure (exits).
-        The CCXAIServices CR apply is non-fatal — a failure is reported and the
+        The CCXAIServices and CCXWDUServices CR applies are non-fatal — a failure is reported and the
         user is directed to the saved file for manual application.
 
         Args:
@@ -1481,6 +1583,8 @@ class Upgrade:
         _has_content_cr  = bool(self._updated_cr_template_save_location)
         _has_ai_services = bool(self._updated_ai_cr_template_save_location and
                                 os.path.exists(self._updated_ai_cr_template_save_location))
+        _has_wdu         = bool(self._updated_wdu_cr_template_save_location and
+                                os.path.exists(self._updated_wdu_cr_template_save_location))
         _has_operands    = bool(self._operand_patches)
 
         # Collect metrics files now so the row can be pre-populated as Skipped/Pending
@@ -1506,6 +1610,10 @@ class Upgrade:
                 "status": "⏳ Pending" if _has_ai_services else "⏳ Skipped",
                 "details": "" if _has_ai_services else "No AI Services CR in this deployment",
             },
+            "Applying CCXWDUServices CR": {
+                "status": "⏳ Pending" if _has_wdu else "⏳ Skipped",
+                "details": "" if _has_wdu else "No Enhanced Extraction (WDU) CR in this deployment",
+            },
             "Applying MG / Redis CRs": {
                 "status": "⏳ Pending" if _has_operands else "⏳ Skipped",
                 "details": "" if _has_operands else "No MG / Redis CR needs a version update",
@@ -1513,6 +1621,10 @@ class Upgrade:
             "Applying Metrics": {
                 "status": "⏳ Pending" if _has_metrics else "⏳ Skipped",
                 "details": "" if _has_metrics else "No metrics generated for this deployment",
+            },
+            "Restarting UMS Operator": {
+                "status": "⏳ Pending" if _has_metrics else "⏳ Skipped",
+                "details": "" if _has_metrics else "No metrics applied, restart not needed",
             },
         }
         status_lock = Lock()
@@ -1551,7 +1663,10 @@ class Upgrade:
             return table
 
         ai_cr_failed = False  # non-fatal; tracked to show warning after live block
+        wdu_cr_failed = False  # non-fatal; tracked to show warning after live block
+
         failed_operand_patches = []  # non-fatal; shown with manual kubectl commands
+        ums_restart_failed = False   # non-fatal; shows manual kubectl command after live block
 
         with Live(create_status_table(), console=self._console, refresh_per_second=4) as live:
             # ── Phase 1: Apply FNCMCluster CR (fatal on failure) ─────────────
@@ -1628,6 +1743,43 @@ class Upgrade:
 
                     self._logger.error(f"Failed to apply CCXAIServices CR: {e}")
 
+            # ── Phase 2a: Apply CCXWDUServices CR (non-fatal on failure) ──────
+            if _has_wdu:
+                with status_lock:
+                    application_status["Applying CCXWDUServices CR"]["status"] = "🔄 Applying..."
+                    application_status["Applying CCXWDUServices CR"]["details"] = \
+                        "Applying upgraded CCXWDUServices CR to cluster"
+                    live.update(create_status_table())
+
+                self._logger.info(
+                    f"Applying CCXWDUServices CR: {self._updated_wdu_cr_template_save_location}")
+                try:
+                    wdu_applied = self._kube.apply_cluster_resource_files(
+                        resource_file=self._updated_wdu_cr_template_save_location,
+                        resource_type="Custom Resource",
+                        namespace=self._namespace,
+                    )
+                    if not wdu_applied:
+                        raise Exception("apply_cluster_resource_files returned False")
+
+                    with status_lock:
+                        application_status["Applying CCXWDUServices CR"]["status"] = "✓ Complete"
+                        application_status["Applying CCXWDUServices CR"]["details"] = \
+                            "CCXWDUServices CR applied successfully"
+                        live.update(create_status_table())
+
+                    self._logger.info("Upgraded CCXWDUServices CR applied successfully")
+
+                except Exception as e:
+                    wdu_cr_failed = True
+                    with status_lock:
+                        application_status["Applying CCXWDUServices CR"]["status"] = "✗ Error"
+                        application_status["Applying CCXWDUServices CR"]["details"] = \
+                            f"Error: {str(e)[:35]}"
+                        live.update(create_status_table())
+
+                    self._logger.error(f"Failed to apply CCXWDUServices CR: {e}")
+
             # ── Phase 2b: Patch Model Gateway / Redis CR versions (non-fatal) ─
             if _has_operands:
                 _row = "Applying MG / Redis CRs"
@@ -1698,14 +1850,61 @@ class Upgrade:
                             f"{metrics_applied} applied, {metrics_failed} failed"
                     live.update(create_status_table())
 
+                # ── Phase 4: Restart UMS operator (non-fatal) ─────────────────
+                # DBACLD-281006: UMS must be respun after the metrics are applied,
+                # otherwise the UMS cronjobs fail with "productId is required".
+                _ums_row = "Restarting UMS Operator"
+                if metrics_applied == 0:
+                    with status_lock:
+                        application_status[_ums_row]["status"] = "⏳ Skipped"
+                        application_status[_ums_row]["details"] = "No metrics applied, restart not needed"
+                        live.update(create_status_table())
+                else:
+                    with status_lock:
+                        application_status[_ums_row]["status"] = "🔄 Restarting..."
+                        application_status[_ums_row]["details"] = "Restarting UMS operator"
+                        live.update(create_status_table())
+
+                    try:
+                        _restarted = self._kube.restart_deployments_by_label(
+                            namespace=self._namespace,
+                            label_selector="app.kubernetes.io/name=ibm-usage-metering-operator",
+                        )
+                        with status_lock:
+                            if _restarted:
+                                application_status[_ums_row]["status"] = "✓ Complete"
+                                application_status[_ums_row]["details"] = \
+                                    f"Restarted {', '.join(_restarted)}"
+                            else:
+                                application_status[_ums_row]["status"] = "⏳ Skipped"
+                                application_status[_ums_row]["details"] = "UMS operator deployment not found"
+                            live.update(create_status_table())
+                        if _restarted:
+                            self._logger.info(f"Restarted UMS operator deployment(s): {_restarted}")
+                        else:
+                            self._logger.warning("No UMS operator deployment found to restart")
+                    except Exception as _e:
+                        ums_restart_failed = True
+                        with status_lock:
+                            application_status[_ums_row]["status"] = "✗ Error"
+                            application_status[_ums_row]["details"] = f"Error: {str(_e)[:35]}"
+                            live.update(create_status_table())
+                        self._logger.error(f"Failed to restart UMS operator: {_e}")
+
         print()
-        if _has_content_cr and not ai_cr_failed:
+        _failed_crs = [_n for _n, _failed in (("AI Services", ai_cr_failed),
+                                              ("Enhanced Extraction (WDU)", wdu_cr_failed)) if _failed]
+        _applied_crs = [_n for _n, _has in (("CCXAIServices", _has_ai_services),
+                                            ("CCXWDUServices", _has_wdu)) if _has]
+        if _has_content_cr and not _failed_crs:
             print(Text("Upgraded Custom Resource(s) applied successfully", style="bold green"))
-        elif _has_content_cr and ai_cr_failed:
-            print(Text("FNCMCluster CR applied. AI Services CR apply failed — see warning below.",
-                       style="bold yellow"))
-        elif not _has_content_cr and _has_ai_services and not ai_cr_failed:
-            print(Text("Upgraded CCXAIServices CR applied successfully", style="bold green"))
+        elif _has_content_cr and _failed_crs:
+            print(Text(f"FNCMCluster CR applied. {' and '.join(_failed_crs)} CR apply failed — "
+                       f"see warning below.", style="bold yellow"))
+        elif not _has_content_cr and _applied_crs and not _failed_crs:
+            print(Text(f"Upgraded {' and '.join(_applied_crs)} "
+                       f"CR{'s' if len(_applied_crs) > 1 else ''} applied successfully",
+                       style="bold green"))
 
         if failed_operand_patches:
             _cmds = "\n".join(
@@ -1729,6 +1928,30 @@ class Upgrade:
                 f"  [cyan]kubectl apply -f {self._updated_ai_cr_template_save_location}"
                 f" -n {self._namespace}[/cyan]",
                 title="[bold yellow]Manual Apply Required — AI Services CR[/bold yellow]",
+                border_style="yellow",
+                padding=(1, 2),
+            ))
+
+        if ums_restart_failed:
+            print()
+            print(Panel(
+                f"[bold yellow]⚠ The UMS operator was not restarted.[/bold yellow]\n\n"
+                f"Usage metering cronjobs may fail with 'productId is required' until it is restarted:\n\n"
+                f"  [cyan]kubectl rollout restart deployment -l "
+                f"app.kubernetes.io/name=ibm-usage-metering-operator -n {self._namespace}[/cyan]",
+                title="[bold yellow]Manual Restart Required — UMS Operator[/bold yellow]",
+                border_style="yellow",
+                padding=(1, 2),
+            ))
+
+        if wdu_cr_failed:
+            print()
+            print(Panel(
+                f"[bold yellow]⚠ CCXWDUServices CR was not applied to the cluster.[/bold yellow]\n\n"
+                f"The upgraded CR has been saved and can be applied manually:\n\n"
+                f"  [cyan]kubectl apply -f {self._updated_wdu_cr_template_save_location}"
+                f" -n {self._namespace}[/cyan]",
+                title="[bold yellow]Manual Apply Required — Enhanced Extraction (WDU) CR[/bold yellow]",
                 border_style="yellow",
                 padding=(1, 2),
             ))

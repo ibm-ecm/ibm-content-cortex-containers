@@ -28,6 +28,28 @@ from rich.text import Text
 from time import sleep
 
 
+def read_pod_log_text(core_v1, **kwargs):
+    """
+    Read a pod log through the Kubernetes log API and return it as readable text.
+
+    read_namespaced_pod_log() deserializes the log body, and for non-JSON content the client
+    returns str(<bytes>), i.e. the repr "b'...\\n...'" on a single line. Reading the raw
+    response avoids that and decodes the bytes directly. A str result is returned unchanged.
+    """
+    response = core_v1.read_namespaced_pod_log(_preload_content=False, **kwargs)
+    if isinstance(response, str):
+        return response
+    try:
+        data = response.data
+        if isinstance(data, bytes):
+            return data.decode("utf-8", errors="replace")
+        return data
+    finally:
+        release = getattr(response, "release_conn", None)
+        if callable(release):
+            release()
+
+
 class KubernetesUtilities:
     def __init__(self, logger=None, require_connection=True):
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -80,6 +102,7 @@ class KubernetesUtilities:
         if self._connected:
             self._core_v1 = client.CoreV1Api()
             self._apps_v1 = client.AppsV1Api()
+            self._batch_v1 = client.BatchV1Api()
             self._policy_v1 = client.PolicyV1Api()
             self._rbac_v1 = client.RbacAuthorizationV1Api()
             self._networking_v1 = client.NetworkingV1Api()
@@ -92,6 +115,7 @@ class KubernetesUtilities:
             # Set to None when not connected
             self._core_v1 = None
             self._apps_v1 = None
+            self._batch_v1 = None
             self._policy_v1 = None
             self._rbac_v1 = None
             self._networking_v1 = None
@@ -1602,6 +1626,116 @@ class KubernetesUtilities:
             self._logger.info(f"Error in listing resources in namespace function: {e}")
             return None
 
+    # API groups swept by list_namespaced_custom_resources: IBM operands plus the OLM group
+    _SWEEP_API_GROUP_SUFFIX = ".ibm.com"
+    _SWEEP_API_GROUP_EXACT = ("operators.coreos.com",)
+
+    def _clean_object(self, obj) -> dict:
+        """Serialize a client model (or dict) to a plain dict without noisy server-side fields."""
+        if not isinstance(obj, dict):
+            obj = client.ApiClient().sanitize_for_serialization(obj)
+        metadata = obj.get("metadata", {})
+        for field in ["managedFields", "resourceVersion", "uid", "generation"]:
+            metadata.pop(field, None)
+        annotations = metadata.get("annotations")
+        if annotations:
+            annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
+            if not annotations:
+                metadata.pop("annotations", None)
+        return obj
+
+    def list_namespace_objects(self, namespace, include_sensitive=False) -> dict:
+        """List every object of the built-in kinds needed to debug the namespace, regardless of owner.
+
+        Args:
+            namespace:         Kubernetes namespace to list.
+            include_sensitive: Also list Secrets and ConfigMaps.
+
+        Returns:
+            {kind_folder: {object_name: cleaned_dict}}. Kinds that cannot be listed are returned empty.
+        """
+        listers = {
+            "deployments": lambda: self._apps_v1.list_namespaced_deployment(namespace=namespace),
+            "services": lambda: self._core_v1.list_namespaced_service(namespace=namespace),
+            "pvcs": lambda: self._core_v1.list_namespaced_persistent_volume_claim(namespace=namespace),
+            "statefulsets": lambda: self._apps_v1.list_namespaced_stateful_set(namespace=namespace),
+            "replicasets": lambda: self._apps_v1.list_namespaced_replica_set(namespace=namespace),
+            "controllerrevisions": lambda: self._apps_v1.list_namespaced_controller_revision(namespace=namespace),
+            "jobs": lambda: self._batch_v1.list_namespaced_job(namespace=namespace),
+            "cronjobs": lambda: self._batch_v1.list_namespaced_cron_job(namespace=namespace),
+            "serviceaccounts": lambda: self._core_v1.list_namespaced_service_account(namespace=namespace),
+            "roles": lambda: self._rbac_v1.list_namespaced_role(namespace=namespace),
+            "rolebindings": lambda: self._rbac_v1.list_namespaced_role_binding(namespace=namespace),
+        }
+        if include_sensitive:
+            listers["secrets"] = lambda: self._core_v1.list_namespaced_secret(namespace=namespace)
+            listers["configmaps"] = lambda: self._core_v1.list_namespaced_config_map(namespace=namespace)
+        objects = {}
+        for kind, lister in listers.items():
+            objects[kind] = {}
+            try:
+                for item in lister().items:
+                    objects[kind][item.metadata.name] = self._clean_object(item)
+            except Exception as e:
+                self._logger.info(f"Error listing {kind} in namespace {namespace}: {e}")
+        return objects
+
+    def list_namespace_pods(self, namespace) -> list:
+        """Return every pod in the namespace (any owner, any phase)."""
+        try:
+            return self._core_v1.list_namespaced_pod(namespace=namespace).items
+        except Exception as e:
+            self._logger.info(f"Error listing pods in namespace {namespace}: {e}")
+            return []
+
+    def list_namespaced_custom_resources(self, namespace) -> list:
+        """List every object of every namespaced IBM/OLM custom resource kind in the namespace.
+
+        Groups are discovered from the cluster, so new operand kinds (Redis, PG, usage metering, ...)
+        are collected without code changes.
+
+        Returns:
+            List of (group, plural, name, cleaned_dict) tuples.
+        """
+        results = []
+        seen = set()
+        try:
+            groups = client.ApisApi().get_api_versions().groups
+        except Exception as e:
+            self._logger.info(f"Error discovering API groups: {e}")
+            return results
+
+        for group in groups:
+            if not (group.name.endswith(self._SWEEP_API_GROUP_SUFFIX) or group.name in self._SWEEP_API_GROUP_EXACT):
+                continue
+            # A group can serve several versions with different kinds (e.g. operator.ibm.com v1 and v3),
+            # so walk all of them, preferred version first. An object is only collected once.
+            versions = [group.preferred_version.version] + [
+                v.version for v in group.versions if v.version != group.preferred_version.version
+            ]
+            for version in versions:
+                try:
+                    resources = self._custom_api.get_api_resources(group.name, version).resources
+                except Exception as e:
+                    self._logger.info(f"Error discovering resources for {group.name}/{version}: {e}")
+                    continue
+                for resource in resources:
+                    if not resource.namespaced or "/" in resource.name or "list" not in (resource.verbs or []):
+                        continue
+                    try:
+                        response = self._custom_api.list_namespaced_custom_object(
+                            group=group.name, version=version, namespace=namespace, plural=resource.name
+                        )
+                    except Exception as e:
+                        self._logger.info(f"Error listing {resource.name}.{group.name}/{version} in {namespace}: {e}")
+                        continue
+                    for item in response.get("items", []):
+                        key = (group.name, resource.name, item["metadata"]["name"])
+                        if key not in seen:
+                            seen.add(key)
+                            results.append((*key, self._clean_object(item)))
+        return results
+
     # Function to get catalog source details
     def describe_catalogsource(self, name="ibm-fncm-catalog-source", namespace=""):
         # Define the resource group, version, and plural name for the custom resource
@@ -2232,7 +2366,7 @@ class KubernetesUtilities:
     # Function to collect container logs
     def get_container_logs(self, pod_name, namespace, container):
         try:
-            logs = self.core_v1.read_namespaced_pod_log(name=pod_name, namespace=namespace, container=container)
+            logs = read_pod_log_text(self.core_v1, name=pod_name, namespace=namespace, container=container)
             return logs
         except Exception as e:
             return ""
@@ -2264,7 +2398,7 @@ class KubernetesUtilities:
     # Function to collect init-container logs
     def get_init_container_logs(self, pod_name, namespace, ini_container):
         try:
-            logs = self.core_v1.read_namespaced_pod_log(name=pod_name, namespace=namespace, container=ini_container)
+            logs = read_pod_log_text(self.core_v1, name=pod_name, namespace=namespace, container=ini_container)
             return logs
         except Exception as e:
             return ""
@@ -2285,9 +2419,10 @@ class KubernetesUtilities:
                 for container in pod.spec.containers:
                     container_name = container.name
                     try:
-                        logs = self.core_v1.read_namespaced_pod_log(
-                            name=pod_name, 
-                            namespace=namespace, 
+                        logs = read_pod_log_text(
+                            self.core_v1,
+                            name=pod_name,
+                            namespace=namespace,
                             container=container_name
                         )
                         all_logs[container_name] = logs
@@ -2411,6 +2546,33 @@ class KubernetesUtilities:
         except Exception as e:
             self._logger.info(f"Error in utilities.py from the get_rolebinding: {e}")
             return ""
+
+    def get_operator_rbac(self, deployment, namespace):
+        """Resolve the Role, RoleBinding and ServiceAccount used by an operator deployment.
+
+        Starts from the deployment's service account and follows the RoleBinding that has it as a
+        subject, so it works for any operator regardless of how the objects are named.
+        Returns a (role, rolebinding, service_account) tuple; unresolved names are empty strings.
+        """
+        service_account = ""
+        rolebinding = ""
+        role = ""
+        try:
+            service_account = deployment.spec.template.spec.service_account_name or ""
+            if service_account:
+                for binding in self._rbac_v1.list_namespaced_role_binding(namespace=namespace).items:
+                    is_bound = any(
+                        subject.kind == "ServiceAccount" and subject.name == service_account
+                        and subject.namespace in (None, namespace)
+                        for subject in (binding.subjects or [])
+                    )
+                    if is_bound and binding.role_ref and binding.role_ref.kind == "Role":
+                        rolebinding = binding.metadata.name
+                        role = binding.role_ref.name
+                        break
+        except Exception as e:
+            self._logger.info(f"Error in utilities.py from the get_operator_rbac: {e}")
+        return role, rolebinding, service_account
 
     def get_service_account(self, namespace):
         try:
@@ -3028,10 +3190,11 @@ class KubernetesUtilities:
                 # Add Operator Group name
                 operator_details["operatorGroup"], operator_details["providedAPIs"] = self.get_operator_group(namespace)
 
-            # Add Permissions
-            operator_details["role"] = self.get_rolename(namespace)
-            operator_details["rolebinding"] = self.get_rolebinding(namespace)
-            operator_details["service_account"] = self.get_service_account(namespace)
+            # Add Permissions, resolved from the operator deployment; fall back to the legacy name search
+            role, rolebinding, service_account = self.get_operator_rbac(deployment, namespace)
+            operator_details["role"] = role or self.get_rolename(namespace)
+            operator_details["rolebinding"] = rolebinding or self.get_rolebinding(namespace)
+            operator_details["service_account"] = service_account or self.get_service_account(namespace)
 
             self._operator_details = operator_details
             return operator_details
@@ -3289,6 +3452,29 @@ class KubernetesUtilities:
         except Exception as e:
             self._logger.info(f"Error in scaling operator deployment: {e}")
             return False
+
+    def restart_deployments_by_label(self, namespace, label_selector):
+        """
+        Rolling-restart every deployment matching label_selector (same effect as
+        `kubectl rollout restart deployment -l <selector>`).
+
+        Returns the list of restarted deployment names. Raises if the lookup or a
+        patch fails, so callers can report the error.
+        """
+        from datetime import datetime, timezone
+        deployments = self._apps_v1.list_namespaced_deployment(
+            namespace=namespace, label_selector=label_selector).items
+        restarted = []
+        for deployment in deployments:
+            self._apps_v1.patch_namespaced_deployment(
+                name=deployment.metadata.name,
+                namespace=namespace,
+                body={"spec": {"template": {"metadata": {"annotations": {
+                    "kubectl.kubernetes.io/restartedAt": datetime.now(timezone.utc).isoformat()
+                }}}}},
+            )
+            restarted.append(deployment.metadata.name)
+        return restarted
 
     # Function to scale down pods
     def scale_pods_in_namespace(self, namespace, deployments, scale="down"):

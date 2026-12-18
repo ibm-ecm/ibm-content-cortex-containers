@@ -86,12 +86,10 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             - name: IBM_USAGE_METERING_OPERAND_IMAGE
-              value: icr.io/cpopen/cpfs/ibm-usage-metering-instance@sha256:ca245102eed5ac579c268a180ea3ed5ed995874351bd2b8b2a1fc642a997799e
-            - name: IBM_LICENSE_SERVICE_OPERAND_IMAGE
-              value: icr.io/cpopen/cpfs/ibm-licensing:4.2.27
+              value: icr.io/cpopen/cpfs/ibm-usage-metering-instance@sha256:53ea58b5eca7334ddd4375da5fd9a7bff6b781bb1a2ab0a96e737cbf383b72aa
             - name: ENABLE_ROUTES
               value: "true"
-          image: icr.io/cpopen/ibm-usage-metering-operator@sha256:3d90328a177f69e15588a4ce532476daf5edc0bf8411100413d275937f8163fe
+          image: icr.io/cpopen/ibm-usage-metering-operator@sha256:31ffd9703285245a14a1795265096ad603abeed7b785690ddffef56d3ca3a068
           livenessProbe:
             httpGet:
               path: /healthz
@@ -119,22 +117,11 @@ spec:
             capabilities:
               drop:
                 - ALL
-                - CAP_NET_RAW
             privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
-          startupProbe:
-            failureThreshold: 10
-            httpGet:
-              path: /readyz
-              port: 8081
-            initialDelaySeconds: 4
-            periodSeconds: 4
-            timeoutSeconds: 3
-      securityContext:
-        runAsNonRoot: true
       serviceAccountName: ibm-usage-metering-operator
       terminationGracePeriodSeconds: 10
 

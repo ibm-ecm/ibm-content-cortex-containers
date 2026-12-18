@@ -69,7 +69,7 @@ def display_license_agreement(console, version_data: dict = None) -> bool:
     
     license_info_text.append("📄 ", style="bold cyan")
     license_info_text.append("IBM Content Cortex:\n", style="bold white")
-    license_info_text.append("   https://ibm.biz/CPE_CCx_License_26_0_1\n\n", style="cyan")
+    license_info_text.append("   https://ibm.biz/CPE_CCx_License_26_0_2\n\n", style="cyan")
     
     license_info_text.append("📄 ", style="bold cyan")
     license_info_text.append("Software Notices:\n", style="bold white")
@@ -1160,6 +1160,7 @@ def upgrade_deployment_details(
     version_details: dict,
     download_folder_path: str = "",
     operand_updates_list: list = None,
+    wdu_update_list: list = None,
 ):
     """
     Display upgrade deployment details with per-CR update sections.
@@ -1175,6 +1176,7 @@ def upgrade_deployment_details(
         version_details:         Dictionary containing version/namespace/platform info.
         download_folder_path:    Path to CCxUpgrade/<namespace> folder.
         operand_updates_list:    Version updates planned for Model Gateway / Redis CRs (may be empty).
+        wdu_update_list:         Updates applied to the CCXWDUServices CR (may be empty).
 
     Returns:
         Rich renderable (Group of three Columns rows).
@@ -1232,6 +1234,7 @@ def upgrade_deployment_details(
         r for r in [
             _cr_table("FNCMCluster CR Updates",   "📄", "cyan",    content_update_list),
             _cr_table("CCXAIServices CR Updates", "🤖", "magenta", ai_services_update_list),
+            _cr_table("CCXWDUServices CR Updates", "🔍", "yellow", wdu_update_list),
             _cr_table("Model Gateway / Redis CR Updates", "🧩", "green", operand_updates_list),
         ]
         if r is not None

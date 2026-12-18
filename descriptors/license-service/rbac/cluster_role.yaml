@@ -13,7 +13,7 @@ rules:
       - get
       - list
   - apiGroups:
-      - apps
+      - "apps"
     resources:
       - deployments
       - replicasets
@@ -21,16 +21,25 @@ rules:
       - get
       - list
   - apiGroups:
-      - batch
+      - "batch"
     resources:
       - jobs
     verbs:
       - get
       - list
   - apiGroups:
-      - metrics.k8s.io
+      - "metrics.k8s.io"
     resources:
       - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - ibm-licensing-external-config
     verbs:
       - get
       - list
@@ -81,12 +90,6 @@ rules:
       - ""
     resources:
       - namespaces
-    verbs:
-      - get
-      - list
-  - apiGroups:
-      - ""
-    resources:
       - nodes
     verbs:
       - get
@@ -163,13 +166,3 @@ rules:
   - servicecas
   verbs:
   - list
-- apiGroups:
-  - ""
-  resources:
-  - configmaps
-  resourceNames:
-  - ibm-licensing-external-config
-  verbs:
-  - get
-  - list
-  - watch

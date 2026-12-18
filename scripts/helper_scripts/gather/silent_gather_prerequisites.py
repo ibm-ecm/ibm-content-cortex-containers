@@ -150,16 +150,14 @@ class SilentGatherPrereqOptions(GatherPrereqOptions):
         self._logger.info(f"Secret management: {'HashiCorp Vault' if self._vault_enabled else 'Kubernetes Secrets'}")
 
         if self._vault_enabled:
-            # Vault is only supported by Content Operator and AI Services Operator.
-            # MG, WDU, CNPG/Redis, and UMS have no Vault code path.
+            # Vault is supported by Content Operator, AI Services Operator, and Enhanced Extraction (WDU).
+            # MG, CNPG/Redis, and UMS have no Vault code path.
             unsupported = []
             if self.has_model_gateway_operator():
                 unsupported.append("Model Gateway")
-            if self.has_wdu_operator():
-                unsupported.append("Enhanced Extraction (WDU)")
             unsupported.extend(["IBM-managed CNPG / Redis", "Usage Metering (UMS)"])
             self._logger.warning(
-                "HashiCorp Vault is only supported by the Content Operator and AI Services Operator. "
+                "HashiCorp Vault is only supported by the Content Operator, AI Services Operator, and Enhanced Extraction (WDU). "
                 "Not supported: " + ", ".join(unsupported)
             )
 

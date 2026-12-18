@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/instance: ibm-content
     app.kubernetes.io/managed-by: ibm-content
     app.kubernetes.io/name: ibm-content
-    release: 26.0.1
+    release: 26.0.2
 spec:
   group: fncm.ibm.com
   names:
@@ -534,9 +534,6 @@ spec:
                   properties:
                     fncm_secret_name:
                       type: string
-                      nullable: true
-                    skip_route_leaf_cert:
-                      type: boolean
                       nullable: true
                     cpe:
                       type: object

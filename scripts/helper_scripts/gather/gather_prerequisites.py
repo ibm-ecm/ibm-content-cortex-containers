@@ -1526,13 +1526,14 @@ class GatherPrereqOptions:
             secret_info.append("⚠️  Vault Support: ", style="bold yellow")
             secret_info.append("HashiCorp Vault secret management is only supported by the ", style="white")
             secret_info.append("Content Operator", style="bold green")
-            secret_info.append(" and ", style="white")
+            secret_info.append(", ", style="white")
             secret_info.append("AI Services Operator", style="bold green")
+            secret_info.append(" and ", style="white")
+            secret_info.append("Enhanced Extraction (WDU)", style="bold green")
             secret_info.append(". The following are ", style="white")
             secret_info.append("not supported", style="bold red")
             secret_info.append(":\n", style="white")
             secret_info.append("    • Model Gateway\n", style="white")
-            secret_info.append("    • Enhanced Extraction (WDU)\n", style="white")
             secret_info.append("    • IBM-managed CNPG / Redis\n", style="white")
             secret_info.append("    • Usage Metering (UMS)\n\n", style="white")
 
@@ -1584,7 +1585,12 @@ class GatherPrereqOptions:
                 note.append("Next Steps:\n", style="bold yellow")
                 note.append("  1. Complete the gather process\n", style="white")
                 note.append("  2. Edit ", style="white")
-                note.append("propertyFile/<namespace>/ccx-deployment.toml\n", style="cyan")
+                target_prop_file = (
+                    "propertyFile/<namespace>/ccx-wdu.toml"
+                    if not self.has_content_operator() and self.has_wdu_operator()
+                    else "propertyFile/<namespace>/ccx-deployment.toml"
+                )
+                note.append(f"{target_prop_file}\n", style="cyan")
                 note.append("  3. Set ", style="white")
                 note.append("VAULT_URL", style="bold cyan")
                 note.append(" to your Vault server URL\n", style="white")
@@ -2478,7 +2484,7 @@ class GatherPrereqOptions:
             self._accept_license = self._display_license_agreement(
                 display=display,
                 license_links=[
-                    ("IBM Content Cortex",                    "https://ibm.biz/CPE_CCx_License_26_0_1"),
+                    ("IBM Content Cortex",                    "https://ibm.biz/CPE_CCx_License_26_0_2"),
                     ("Software Notices",                      "https://ibm.biz/CCx_Notices"),
                     ("IBM Enterprise Records",                "https://ibm.biz/ier_license_521"),
                     ("IBM Content Collector for SAP",         "https://ibm.biz/iccsap_license_4002"),

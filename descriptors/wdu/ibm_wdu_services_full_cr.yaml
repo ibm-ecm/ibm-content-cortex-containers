@@ -16,12 +16,12 @@ metadata:
     app.kubernetes.io/instance: ibm-ccx-wdu-services
     app.kubernetes.io/managed-by: ibm-ccx-wdu-services
     app.kubernetes.io/name: ibm-ccx-wdu-services
-    release: 26.1.0
+    release: 26.0.2
 spec:
   ##########################################################################
   ## This section contains the shared configuration for all WDU components #
   ##########################################################################
-  appVersion: 26.1.0
+  appVersion: 26.0.2
 
   ## MUST exist, used to accept ibm license, valid value only can be "true".
   license:
@@ -131,6 +131,11 @@ spec:
     ## A PDB will be created with a 'minAvailable: 1' only if the replica count of a particular deployment is greater than 1.  Otherwise, the PDB will have 'minAvailable: 0' if the replica is 1.
     sc_enable_pdb: true
 
+    ## This optional parameter is used to enable the integration with external secret store such as HashiCorp Vault. If the parameter is not defined, then the default value is "false".
+    ## Set this flag to "true" if you plan to integrate with external secret store for WDU component.
+    sc_vault_configuration:
+      enable_external_secret_store: false
+
   ########################################################################
   ########           Reasoning Service Configuration               ########
   ########################################################################
@@ -150,7 +155,7 @@ spec:
     ## This is the image repository and tag that correspond to image registry, which is where the image will be pulled.
     image:
       repository: cp.icr.io/cp/cp4a/iadp
-      tag: "26.0.1-IF002"
+      tag: "26.0.2"
       pull_policy: "IfNotPresent"
       ## Overwrite the default SHA digest for Document Processing engine containers by providing the SHA for each containers below.  To use SHA digest, you must comment out the `tag` parameter or leave it blank and you must use entitlement registry as the repository.
       wdu_models_digest:
@@ -160,7 +165,7 @@ spec:
     ## If the PVC is already pre-created, the operator will not create the PVC
     datavolume:
       existing_pvc_for_ccxwdu:
-        name: "wdu-result-pvc"
+        name: "result-pvc"
         size: 10Gi
 
     ########################################################

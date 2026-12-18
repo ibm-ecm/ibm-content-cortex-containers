@@ -1,0 +1,116 @@
+###############################################################################
+#
+# Licensed Materials - Property of IBM
+#
+# (C) Copyright IBM Corp. 2026. All Rights Reserved.
+#
+# US Government Users Restricted Rights - Use, duplication or
+# disclosure restricted by GSA ADP Schedule Contract with IBM Corp.
+#
+###############################################################################
+
+# Used by: python3 ai_services_post_deploy.py --silent
+#
+# Configures the FileNet metadata that AI Services needs in your object store(s)
+# (property templates, classes and document lifecycle policies) by calling the
+# Reasoning Service REST API.
+#
+# Before you run it:
+#   - The AI Services deployment must be running and the Reasoning Service must be Ready.
+#   - The object store(s) must already exist.
+#   - You must be logged in to the cluster (oc login / kubeconfig), unless you set
+#     REASONING_SERVICE_URL below.
+#
+# NOTE: This file contains a client secret and a password. Do not commit it after
+#       you fill it in, and clear the values when you are done.
+
+# ####################################################
+# ##                  Namespace                     ##
+# ####################################################
+
+# Namespace of the AI Services deployment.
+# The value can't be empty or any of these -> "services","default","calico-system","ibm-cert-store","ibm-observe","ibm-system","ibm-odf-validation-webhook"
+# The value also can't start from openshift or kube
+
+NAMESPACE = "<Required>"
+
+# ####################################################
+# ##              Reasoning Service                 ##
+# ####################################################
+
+# Base URL of the Reasoning Service. Leave empty to use the URL of the
+# "reasoning-service-route" Route in NAMESPACE (OpenShift only).
+# Required on clusters that do not have that Route.
+# Example: "https://reasoning-service-<namespace>.apps.<cluster-domain>"
+
+REASONING_SERVICE_URL = ""
+
+# ####################################################
+# ##                 Object Stores                  ##
+# ####################################################
+
+# Symbolic names of the object stores to configure. Letters, digits and underscores only.
+# The operation is safe to repeat: existing artifacts are skipped and missing ones are created.
+# Example: ["OS", "BAWTOS"]
+
+OBJECT_STORES = ["<Required>"]
+
+# ####################################################
+# ##            OIDC Identity Provider              ##
+# ####################################################
+
+# Issuer URL of your OpenID Connect (OIDC) identity provider. Type the full URL. A trailing slash is removed.
+# The script checks it first by reading <issuer>/.well-known/openid-configuration (which also gives it the
+# token endpoint) and stops with an error if that fails. If the provider reports a different issuer
+# (for example Entra ID v1 vs v2), the reported value is used and a warning is shown. Examples:
+#   Keycloak:    "https://<host>/realms/<realm>"
+#   Entra ID:    "https://login.microsoftonline.com/<tenant-id>/v2.0"
+#   Okta:        "https://<org>.okta.com/oauth2/<server-id>"
+#   IBM Verify:  "https://<tenant>.verify.ibm.com/oauth2"
+#   ADFS:        "https://<host>/adfs"
+ISSUER_URL = "<Required>"
+
+# Client that is allowed to use the password grant
+CLIENT_ID = "<Required>"
+
+CLIENT_SECRET = "<Required>"
+
+# User allowed to create metadata in the object store(s), for example the object store administrator
+USERNAME = "<Required>"
+
+PASSWORD = "<Required>"
+
+# ####################################################
+# ##                   Optional                     ##
+# ####################################################
+
+# Scopes requested with the token, separated by spaces. Leave empty to send none.
+# Keycloak does not need them: it uses the default scopes of the client.
+# Other identity providers usually REQUIRE a scope, for example:
+#   Entra ID: SCOPES = "api://<application-id>/.default"
+#   Okta:     SCOPES = "openid"
+SCOPES = ""
+
+# Path to the CA certificate (PEM) of the identity provider.
+# Only needed when it uses a self-signed or private CA. Leave empty otherwise.
+# When a certificate is not trusted, the script first tries the CA certificate stored in the secrets of
+# the deployment (the secrets listed in trusted_certificate_list). Set this only if that does not work.
+IDP_CA_CERT = ""
+
+# Path to the CA certificate (PEM) of the Reasoning Service. It is separate from IDP_CA_CERT.
+# Only needed when the Reasoning Service uses a private CA. Leave empty otherwise.
+# When a certificate is not trusted, the script first tries the root CA secret of the deployment
+# (root_ca_secret, content-root-ca by default). Set this only if that does not work.
+SERVICE_CA_CERT = ""
+
+# Token endpoint. Only needed when the identity provider does not support discovery
+# (<issuer>/.well-known/openid-configuration), which is rare. Leave empty otherwise.
+TOKEN_ENDPOINT = ""
+
+# Tenant ID sent as the CS-Tenant-Id header. Only needed for multi-tenant deployments. Leave empty otherwise.
+TENANT_ID = ""
+
+# Verify the TLS certificates of the identity provider and the Reasoning Service - Valid values: [true; false]
+# Set to false only when they use self-signed certificates that your machine does not trust.
+# IDP_CA_CERT and SERVICE_CA_CERT are the safer alternatives.
+VERIFY_TLS = true

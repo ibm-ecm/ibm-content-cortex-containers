@@ -1316,10 +1316,10 @@ spec:
                       IBM Content Cortex Restricted:
                         CCx.AR, CCx.PR, CCx.ER
 
-                      IBM Content Cortex Premium: 
+                      IBM Content Cortex Premium:
                         CCx.Pre.AU, CCx.Pre.EP, CCx.Pre.EE.
                       
-                      IBM Content Cortex General license: 
+                      IBM Content Cortex General license:
                         Premium, Essentials
 
                       IBM Cloud Pak for Business Automation:
@@ -1492,6 +1492,12 @@ spec:
                           format: int64
                           type: integer
                         type: array
+                    type: object
+                  sc_vault_configuration:
+                    description: Vault configuration for secret management
+                    properties:
+                      enable_external_secret_store:
+                        type: boolean
                     type: object
                   storage_configuration:
                     description: StorageConfiguration defines the storage class names

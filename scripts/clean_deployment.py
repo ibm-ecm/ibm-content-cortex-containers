@@ -110,7 +110,9 @@ from helper_scripts.utilities.operator_config import OperatorType
 from helper_scripts.utilities.utilities import prereq_checks, create_version_info, read_version_toml
 from helper_scripts.utilities.kubernetes_utilites import KubernetesUtilities
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 

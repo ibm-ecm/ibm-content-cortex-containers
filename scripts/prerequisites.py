@@ -89,7 +89,9 @@ from helper_scripts.utilities.utilities import read_version_toml, prereq_checks
 from helper_scripts.validate import validate as v
 from helper_scripts.validate.validation_display import ValidationDisplay
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 state = {
@@ -1938,8 +1940,10 @@ def generate():
                     shutil.rmtree(_entry.path)
                 else:
                     os.remove(_entry.path)
-        # Extract vault_enabled from deployment properties
+        # Extract vault_enabled: Content deployment_prop wins; for WDU-only fall back to [vault] in wdu_prop.
         vault_enabled = deployment_prop.to_dict().get('VAULT_ENABLED', False) if deployment_prop else False
+        if not vault_enabled and wdu_prop_dict:
+            vault_enabled = wdu_prop_dict.get("vault", {}).get("VAULT_ENABLED", False)
         state["logger"].info(f"Vault enabled: {vault_enabled}")
         state["logger"].info(f"Creating folder structure with vault_enabled={vault_enabled}")
         create_generate_folder(trusted_certs_present, namespace=namespace, create_metrics=content_generation_enabled, vault_enabled=vault_enabled)
@@ -3878,6 +3882,9 @@ def validate(
 
         # Check if Vault is enabled (needed by both branches)
         vault_enabled = deployment_prop_dict.get('VAULT_ENABLED', False)
+        if not vault_enabled and wdu_prop_dict:
+            # Standalone WDU: Vault settings live in the ccx-wdu.toml [vault] section.
+            vault_enabled = wdu_prop_dict.get("vault", {}).get("VAULT_ENABLED", False)
 
         if all(vobject.is_validated.values()):
             print()

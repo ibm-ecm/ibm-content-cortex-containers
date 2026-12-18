@@ -56,6 +56,8 @@ from typing import Any, Iterator, Optional
 import typer
 from typing_extensions import Annotated
 
+from helper_scripts.utilities.product_version import read_product_version
+
 # ---------------------------------------------------------------------------
 # Optional dependency: requests.  Give a clean error if missing.
 # ---------------------------------------------------------------------------
@@ -102,7 +104,7 @@ except ImportError:  # pragma: no cover
 # Version
 # ---------------------------------------------------------------------------
 
-__version__ = "1.1.0"
+__version__ = read_product_version("model-gateway")
 
 # ---------------------------------------------------------------------------
 # Paths  (~/.mgw/)
@@ -164,7 +166,11 @@ PROVIDER_TYPES: dict[str, str] = {
     "cohere": "cohere",
     "wxai-router": "wxai-router",
     "adobe-firefly": "adobe-firefly",
+    "redhatai": "redhatai",
 }
+
+# Red Hat AI endpoint used when REDHATAI_BASE_URL is not set (the gateway's own default).
+_REDHATAI_DEFAULT_BASE_URL = "https://us-east.rhai.ibm.com"
 
 # ---------------------------------------------------------------------------
 # Rich console + theme
@@ -619,6 +625,31 @@ def _resolve_provider_data(provider_type: str) -> dict[str, Any]:
         return {"apikey": _prompt_or_env("NIM_API_KEY", "NIM API key")}
     if t == "cohere":
         return {"apikey": _prompt_or_env("COHERE_API_KEY", "Cohere API key")}
+    if t == "redhatai":
+        # apikey: required.  base_url / project_id: optional, but always asked for
+        # interactively so the user can see and set them.
+        data = {"apikey": _prompt_or_env("REDHATAI_API_KEY", "Red Hat AI API key (required)")}
+        # base_url is always sent explicitly so the endpoint in use is visible;
+        # override via REDHATAI_BASE_URL or at the prompt for other regions.
+        base_url = os.environ.get("REDHATAI_BASE_URL", "")
+        if not base_url and not state.get("silent"):
+            base_url = questionary.text(
+                "Red Hat AI base URL (optional):",
+                default=_REDHATAI_DEFAULT_BASE_URL,
+                style=_Q_STYLE,
+            ).ask()
+        data["base_url"] = base_url or _REDHATAI_DEFAULT_BASE_URL
+        project_id = os.environ.get("REDHATAI_PROJECT_ID", "")
+        if not project_id and not state.get("silent"):
+            project_id = (
+                questionary.text(
+                    "Red Hat AI project ID (optional — leave blank to skip):", style=_Q_STYLE
+                ).ask()
+                or ""
+            )
+        if project_id:
+            data["project_id"] = project_id
+        return data
     if t == "adobe-firefly":
         return {
             "client_id": _prompt_or_env("ADOBE_FIREFLY_CLIENT_ID", "Adobe Firefly client ID"),
@@ -1330,6 +1361,7 @@ def update_provider_state(
         s["current_tenant"] = key
     entry = s["tenants"].setdefault(key, _new_tenant_entry())
     provider: dict[str, Any] = {
+        "active_llm": provider_data.get("active_llm", False),
         "uuid": provider_data.get("uuid", ""),
         "type": provider_data.get("type", ""),
     }
@@ -2231,7 +2263,7 @@ def provider_create(
 
     \b
     gemini
-      GEMINI_API_KEY                API key (required)
+      GEMINI_API_KEY                Google AI Studio API key (required)
 
     \b
     mistral
@@ -2248,6 +2280,13 @@ def provider_create(
     \b
     cohere
       COHERE_API_KEY                API key (required)
+
+    \b
+    redhatai
+      REDHATAI_API_KEY              IBM Cloud API key, used as the bearer token (required)
+      REDHATAI_BASE_URL             RHAI endpoint base URL (optional, default: https://us-east.rhai.ibm.com)
+      REDHATAI_PROJECT_ID           RHAI project ID (optional if sent per-request via
+                                    the X-IBM-Project-Id header; prompted if blank)
 
     \b
     adobe-firefly
@@ -3760,6 +3799,7 @@ def _parse_silent_providers(container: "dict[str, Any]", prefix: str = "") -> "l
             raise typer.Exit(code=1)
 
         p_desc = section.get("DESCRIPTION") or section.get("description") or ""
+        p_active = str(section.get("ACTIVE_LLM") or section.get("active_llm") or section.get("ACTIVE") or section.get("active") or "false").lower() == "true"
 
         models_list = section.get("MODELS") or section.get("models") or []
         parsed_models = []
@@ -3778,6 +3818,7 @@ def _parse_silent_providers(container: "dict[str, Any]", prefix: str = "") -> "l
                 "alias": m.get("ALIAS") or m.get("alias") or "",
                 "description": m.get("DESCRIPTION") or m.get("description") or "",
                 "default": str(m.get("DEFAULT") or m.get("default") or "false").lower() == "true",
+
                 "max_completion_tokens": int(m.get("MAX_COMPLETION_TOKENS") or m.get("max_completion_tokens") or 2048),
                 "temperature": float(m.get("TEMPERATURE") or m.get("temperature") or 0.7),
                 "timeout": int(m.get("TIMEOUT") or m.get("timeout") or 120),
@@ -3803,6 +3844,7 @@ def _parse_silent_providers(container: "dict[str, Any]", prefix: str = "") -> "l
             "type": p_type,
             "description": p_desc,
             "models": parsed_models,
+            "active_llm": p_active,
             "raw_section": section
         })
         provider_num += 1
@@ -4036,7 +4078,7 @@ def _run_provision(
             tenant_uuid = existing_tenant.get("id") or existing_tenant.get("uuid", "")
             # Gateway never re-exposes the apikey after creation — read from local state
             # BEFORE update_tenant_state() overwrites it with the gateway response.
-            saved_apikey = get_tenant_apikey(tenant_uuid)
+            saved_apikey = get_tenant_apikey(tenant_uuid) or os.environ.get("MGW_TENANT_APIKEY") or os.environ.get("TENANT_APIKEY") or ""
             tenant_apikey = existing_tenant.get("apikey", "") or saved_apikey
             # Preserve the apikey in the state update — inject it back so it isn't lost.
             if not existing_tenant.get("apikey") and tenant_apikey:
@@ -4173,7 +4215,7 @@ def _run_provision(
                     f" — [uuid]{provider_uuid}[/uuid]  [muted](reusing)[/muted]"
                 )
                 update_provider_state(
-                    p_name, {"uuid": provider_uuid, "type": p_type},
+                    p_name, {"uuid": provider_uuid, "type": p_type, "active_llm": p_info.get("active_llm", False)},
                     models=p_info["models"], tenant_uuid=tenant_uuid,
                 )
             else:
@@ -4184,6 +4226,7 @@ def _run_provision(
                 with _spinner(f"Creating provider '{p_name}'..."):
                     p_result = tenant_client.post(f"/v1/providers/{PROVIDER_TYPES[p_type]}", payload)
                 provider_uuid = p_result.get("uuid", "")
+                p_result["active_llm"] = p_info.get("active_llm", False)
                 update_provider_state(p_name, p_result, models=p_info["models"], tenant_uuid=tenant_uuid)
                 p_status = "created"
                 _ok(f"Provider [accent]{p_name}[/accent] ([muted]{p_type}[/muted])  [uuid]{provider_uuid}[/uuid]")
@@ -4506,6 +4549,7 @@ def _patch_providers_config_secret(
     new_entries: dict[str, Any] = {}
     written_model_ids: list[str] = []
     silent_default_llm_keys: list[str] = []  # collect all DEFAULT=true keys for validation
+    silent_active_llm_keys: list[str] = []   # collect all ACTIVE_LLM=true keys for validation
     for provider_name in provider_names:
         provider_state = saved_providers.get(provider_name, {})
         provider_uuid: str = provider_state.get("uuid", "")
@@ -4520,7 +4564,7 @@ def _patch_providers_config_secret(
         state_models: list[dict[str, Any]] = provider_state.get("models", [])
         default_model = next((m for m in state_models if m.get("default")), None)
         # Fall back to first model if only one exists and no default is marked.
-        if default_model is None and len(state_models) == 1:
+        if default_model is None and (len(state_models) == 1 or state.get("silent")):
             default_model = state_models[0]
 
         llm_key, entry = _build_provider_llm_entry(
@@ -4537,15 +4581,24 @@ def _patch_providers_config_secret(
 
         if default_model and default_model.get("default"):
             silent_default_llm_keys.append(llm_key)
+        if provider_state.get("active_llm"):
+            silent_active_llm_keys.append(llm_key)
 
-    # Validate exactly one DEFAULT=true across all providers in silent mode.
+    # Validate global active_llm / DEFAULT=true across all providers in silent mode.
     if state.get("silent") and len(provider_names) > 1:
-        if len(silent_default_llm_keys) > 1:
+        if silent_active_llm_keys:
+            if len(silent_active_llm_keys) > 1:
+                _err(
+                    f"Silent mode: multiple models are marked [accent]ACTIVE_LLM = true[/accent]: "
+                    f"{', '.join(silent_active_llm_keys)}.\n"
+                    "Exactly one model across all providers can have [accent]ACTIVE_LLM = true[/accent]."
+                )
+        elif len(silent_default_llm_keys) > 1:
             _err(
                 f"Silent mode: multiple models are marked [accent]DEFAULT = true[/accent]: "
                 f"{', '.join(silent_default_llm_keys)}.\n"
                 "Exactly one model across all providers must have "
-                "[accent]DEFAULT = true[/accent]."
+                "[accent]DEFAULT = true[/accent] unless [accent]ACTIVE_LLM = true[/accent] is used to specify the active LLM."
             )
 
     # ── 2. Read existing secret and merge ────────────────────────────────────
@@ -4600,17 +4653,20 @@ def _patch_providers_config_secret(
     if len(merged_llms) == 1:
         active_llm = next(iter(merged_llms))
     elif state.get("silent"):
-        silent_default_llm_key = silent_default_llm_keys[0] if silent_default_llm_keys else ""
-        if silent_default_llm_key and silent_default_llm_key in merged_llms:
-            active_llm = silent_default_llm_key
+        if silent_active_llm_keys:
+            active_llm = silent_active_llm_keys[0]
         else:
-            # No DEFAULT=true found across any configured provider — fail loudly.
-            _err(
-                "Silent mode: multiple providers configured but no model is marked "
-                "[accent]DEFAULT = true[/accent] in the TOML.\n"
-                "Set [accent]DEFAULT = true[/accent] on exactly one "
-                "[accent][[PROVIDER_N.MODELS]][/accent] entry to designate the active LLM."
-            )
+            silent_default_llm_key = silent_default_llm_keys[0] if silent_default_llm_keys else ""
+            if silent_default_llm_key and silent_default_llm_key in merged_llms:
+                active_llm = silent_default_llm_key
+            else:
+                # No DEFAULT=true or ACTIVE_LLM=true found across any configured provider — fail loudly.
+                _err(
+                    "Silent mode: multiple providers configured but no model is designated as active "
+                    "in the TOML.\n"
+                    "Set [accent]ACTIVE_LLM = true[/accent] or [accent]DEFAULT = true[/accent] on exactly one "
+                    "[accent][[PROVIDER_N.MODELS]][/accent] entry to designate the active LLM."
+                )
     else:
         existing_active = existing_config.get("active_llm", "") if existing_llms else ""
         default_active = existing_active if existing_active in merged_llms else next(iter(merged_llms))

@@ -1,0 +1,40 @@
+################################################################################
+#
+# Licensed Materials - Property of IBM
+#
+# (C) Copyright IBM Corp. 2026. All Rights Reserved.
+#
+# US Government Users Restricted Rights - Use, duplication or
+# disclosure restricted by GSA ADP Schedule Contract with IBM Corp.
+#
+###############################################################################
+apiVersion: operator.ibm.com/v1
+kind: IBMServiceMeterDefinition
+metadata:
+  name: ccx-daeja-metrics
+  namespace: REPLACE_NAMESPACE
+spec:
+  mappingId: daejaproddeployment000000410160003
+  processing: LAST
+  repeat: true
+  breakdownDefs:
+    - breakdownBy:
+        name: INSTANCE_COUNT
+      groupBy:
+        - componentId
+        - componentName
+        - version
+        - environment
+        - architecture
+        - platform
+        - document_redaction
+      source: metricQuantity
+      processing: LAST
+  data:
+    componentId: fae4ddf0330d421e849da87bab08649f
+    componentName: IBM Daeja ViewONE Virtual Module for Permanent Redaction
+    productId: 9ae1b024ae3b4331ab4811097ffe60a9
+    productName: IBM Content Cortex Essentials
+    metricName: INSTANCE_COUNT
+    metricDescription: count of Daeja instances
+    metricType: ADOPTION

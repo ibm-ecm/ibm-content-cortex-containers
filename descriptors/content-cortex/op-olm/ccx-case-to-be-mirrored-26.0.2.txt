@@ -1,42 +1,41 @@
-
 name: ibm-content-cortex
-version: 26.1.1
-description: Generated from CASE ibm-cp-automation version 26.1.0 on 2026-01-09 06:24:59
+version: 26.2.0
+description: Generated from CASE ibm-cp-automation version 26.2.0 on 2026-01-09 06:24:59
   PDT
 cases:
 - name: ibm-content-cortex
-  version: 26.1.1
+  version: 26.2.0
   launch: true
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-content-cortex-premium
-  version: 26.1.1
+  version: 26.2.0
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-licensing
-  version: 4.2.27
+  version: 4.2.28
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-usage-metering
-  version: 1.0.10
+  version: 1.0.11
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-pg-operator
-  version: 28.4.11
+  version: 28.4.12
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-redis-cp
-  version: 1.4.0+20260609.131456.726
+  version: 1.4.1
   catalogGeneration:
     ocMirror:
       disableMerge: true
 - name: ibm-model-gateway
-  version: 13.0.0+20260527.003345.105
+  version: 13.0.8+20261001.164257.21
   catalogGeneration:
     ocMirror:
       disableMerge: true

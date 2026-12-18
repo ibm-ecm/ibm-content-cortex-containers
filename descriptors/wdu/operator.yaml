@@ -17,7 +17,7 @@ metadata:
     app.kubernetes.io/instance: ibm-ccx-wdu-services
     app.kubernetes.io/managed-by: ibm-ccx-wdu-services
     app.kubernetes.io/name: ibm-ccx-wdu-services
-    release: 26.1.0
+    release: 26.0.2
 spec:
   replicas: 1
   selector:
@@ -31,14 +31,14 @@ spec:
         productName: "IBM Content Cortex Essentials"
         productMetric: "AUTHORIZED_USER"
         productChargedContainers: ""
-        productVersion: "26.0.0"
+        productVersion: "26.0.2"
       labels:
         control-plane: ibm-ccx-wdu-services-operator
         app.kubernetes.io/instance: ibm-ccx-wdu-services
         app.kubernetes.io/managed-by: ibm-ccx-wdu-services
         app.kubernetes.io/name: ibm-ccx-wdu-services
         name: ibm-ccx-wdu-services-operator
-        release: 26.1.0
+        release: 26.0.2
         com.ibm.ccxai.networking/egress-allow-all: "true"
         com.ibm.ccxai.networking/egress-allow-k8s-services: "true"
         com.ibm.ccxai.networking/egress-allow-same-namespace: "true"
@@ -95,7 +95,7 @@ spec:
           args:
             - --leader-elect
             - --health-probe-bind-address=:8081
-          image: icr.io/cpopen/ibm-ccx-wdu-services-operator@sha256:646652faa0de5e7223423a8c25a8ffbe3efcb41717c3abd999498ca144bc0958
+          image: icr.io/cpopen/ibm-ccx-wdu-services-operator@sha256:46f9fcf4372290c7908f2c6da97a9b8db39c21744b09924c32f970a599829e87
           imagePullPolicy: IfNotPresent
           name: manager
           env:

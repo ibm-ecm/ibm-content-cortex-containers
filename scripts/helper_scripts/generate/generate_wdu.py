@@ -28,6 +28,14 @@ from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.scalarstring import SingleQuotedScalarString
 
 from .private_registry import RegistryConfig, apply_wdu_registry
+from .wdu_vault import (
+    SECRET_STORE_TYPE_CERTIFICATE,
+    SECRET_STORE_TYPE_SECRET,
+    VaultSettings,
+    resolve_vault_settings,
+    write_json,
+    write_spc,
+)
 
 
 class GenerateWDU:
@@ -62,6 +70,12 @@ class GenerateWDU:
 
         self.ccx_version = self._deployment_properties.get("CCX_Version", "26.0.2")
 
+        # Resolve Vault configuration
+        self._vault_settings = resolve_vault_settings(
+            self._wdu_properties, self._deployment_properties, self._namespace
+        )
+        self._vault_enabled = self._vault_settings.enabled
+
         # Track generated files
         self._generated_files: List[Tuple[str, Path, int]] = []
 
@@ -69,11 +83,30 @@ class GenerateWDU:
         self._generate_folder = Path.cwd() / "generatedFiles" / self._namespace
         self._generate_folder.mkdir(parents=True, exist_ok=True)
 
-        self._secrets_folder = self._generate_folder / "secrets"
-        self._secrets_folder.mkdir(parents=True, exist_ok=True)
+        if self._vault_enabled:
+            # Vault folders
+            self._vault_folder = self._generate_folder / "vault"
+            self._vault_json_folder = self._vault_folder / "json-data"
+            self._vault_spc_folder = self._vault_folder / "secret-provider-classes"
+            self._vault_folder.mkdir(parents=True, exist_ok=True)
+            self._vault_json_folder.mkdir(parents=True, exist_ok=True)
+            self._vault_spc_folder.mkdir(parents=True, exist_ok=True)
 
-        self._ssl_folder = self._generate_folder / "ssl"
-        self._ssl_folder.mkdir(parents=True, exist_ok=True)
+            # Define paths but don't create K8s secret folders when vault is enabled
+            self._secrets_folder = self._generate_folder / "secrets"
+            self._ssl_folder = self._generate_folder / "ssl"
+        else:
+            # Create K8s secret folders only when vault is NOT enabled
+            self._secrets_folder = self._generate_folder / "secrets"
+            self._secrets_folder.mkdir(parents=True, exist_ok=True)
+
+            self._ssl_folder = self._generate_folder / "ssl"
+            self._ssl_folder.mkdir(parents=True, exist_ok=True)
+
+            # Define paths for vault folders but don't create them
+            self._vault_folder = self._generate_folder / "vault"
+            self._vault_json_folder = self._vault_folder / "json-data"
+            self._vault_spc_folder = self._vault_folder / "secret-provider-classes"
 
         self._configmaps_folder = self._generate_folder / "configmaps"
         self._configmaps_folder.mkdir(parents=True, exist_ok=True)
@@ -98,6 +131,14 @@ class GenerateWDU:
         self._yaml = YAML()
         self._yaml.preserve_quotes = True
         self._yaml.representer.ignore_aliases = lambda *args: True
+
+    @property
+    def vault_settings(self) -> VaultSettings:
+        return self._vault_settings
+
+    @property
+    def vault_enabled(self) -> bool:
+        return self._vault_enabled
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -219,6 +260,13 @@ class GenerateWDU:
                         "Please set FS_GROUP_ID to a numeric GID in ccx-wdu.toml."
                     )
 
+            # Vault configuration
+            if self._vault_enabled:
+                if "sc_vault_configuration" not in shared:
+                    shared["sc_vault_configuration"] = CommentedMap()
+                shared["sc_vault_configuration"]["enable_external_secret_store"] = True
+                self._log_info("WDU CR: enabled sc_vault_configuration.enable_external_secret_store")
+
             with open(self._generated_cr, "w") as f:
                 self._yaml.dump(cr, f)
 
@@ -307,6 +355,32 @@ class GenerateWDU:
                 f"  version: \"{wxai.get('WXAI_VERSION', '2024-03-14')}\"\n"
             )
 
+            if self._vault_enabled:
+                spc_file = write_spc(
+                    settings=self._vault_settings,
+                    namespace=self._namespace,
+                    secret_name="ibm-ccx-wdu-wxai-secret",
+                    secret_keys=["wxai_vars.yaml"],
+                    secret_store_type=SECRET_STORE_TYPE_SECRET,
+                    folder=str(self._vault_spc_folder),
+                )
+                json_file = write_json(
+                    settings=self._vault_settings,
+                    namespace=self._namespace,
+                    secret_name="ibm-ccx-wdu-wxai-secret",
+                    data={"wxai_vars.yaml": wxai_content},
+                    folder=str(self._vault_json_folder),
+                )
+                self._generated_files.append(
+                    ("WDU WatsonX AI SPC", Path(spc_file), os.path.getsize(spc_file))
+                )
+                self._generated_files.append(
+                    ("WDU WatsonX AI Vault JSON", Path(json_file), os.path.getsize(json_file))
+                )
+                self._log_info(f"Generated WDU WatsonX AI SPC: {spc_file}")
+                self._log_info(f"Generated WDU WatsonX AI Vault JSON: {json_file}")
+                return True
+
             secret = {
                 "apiVersion": "v1",
                 "kind": "Secret",
@@ -340,7 +414,7 @@ class GenerateWDU:
     # PostgreSQL TLS secret generation (external PG only)
     # ------------------------------------------------------------------
 
-    def _read_pg_ssl_certs(self, ssl_subdir: str) -> Dict[str, str]:
+    def _read_pg_ssl_certs(self, ssl_subdir: str, as_base64: bool = True) -> Dict[str, str]:
         """Read SSL certs from a wdu/<ssl_subdir>/ folder on disk.
 
         Expected layout (created by property.py __create_ssl_folder):
@@ -348,7 +422,7 @@ class GenerateWDU:
           ssl-certs/wdu/<ssl_subdir>/clientcert/ → tls.crt
           ssl-certs/wdu/<ssl_subdir>/clientkey/  → tls.key
 
-        Returns a dict mapping Kubernetes secret key → base64-encoded content.
+        Returns a dict mapping Kubernetes secret key → base64-encoded or plain-text content.
         Only keys whose subfolder contains a cert file are included.
         """
         from ..utilities.prerequisites_utilites import collect_visible_files
@@ -380,8 +454,12 @@ class GenerateWDU:
             ]
             if cert_files:
                 cert_path = subfolder_path / cert_files[0]
-                with open(cert_path, "rb") as fh:
-                    certs[secret_key] = base64.b64encode(fh.read()).decode()
+                if as_base64:
+                    with open(cert_path, "rb") as fh:
+                        certs[secret_key] = base64.b64encode(fh.read()).decode()
+                else:
+                    with open(cert_path, "r", encoding="utf-8", errors="replace") as fh:
+                        certs[secret_key] = fh.read()
                 self._log_info(
                     f"Loaded WDU SSL cert: wdu/{ssl_subdir}/{subfolder}/{cert_files[0]}"
                     f" → secret key '{secret_key}'"
@@ -406,28 +484,55 @@ class GenerateWDU:
             ("ibm-ccx-wdu-db-transaction-ssl-secret", "pg_txn"),
         ):
             try:
-                certs = self._read_pg_ssl_certs(ssl_subdir)
-                secret_path = self._ssl_folder / f"{secret_name}.yaml"
+                if self._vault_enabled:
+                    certs = self._read_pg_ssl_certs(ssl_subdir, as_base64=False)
+                    spc_file = write_spc(
+                        settings=self._vault_settings,
+                        namespace=self._namespace,
+                        secret_name=secret_name,
+                        secret_keys=["ca.crt", "tls.crt", "tls.key"],
+                        secret_store_type=SECRET_STORE_TYPE_CERTIFICATE,
+                        folder=str(self._vault_spc_folder),
+                    )
+                    json_file = write_json(
+                        settings=self._vault_settings,
+                        namespace=self._namespace,
+                        secret_name=secret_name,
+                        data=certs,
+                        folder=str(self._vault_json_folder),
+                    )
+                    self._generated_files.append(
+                        (f"WDU SSL SPC ({ssl_subdir})", Path(spc_file), os.path.getsize(spc_file))
+                    )
+                    self._generated_files.append(
+                        (f"WDU SSL Vault JSON ({ssl_subdir})", Path(json_file), os.path.getsize(json_file))
+                    )
+                    self._log_info(f"Generated WDU SSL SPC: {spc_file}")
+                    self._log_info(f"Generated WDU SSL Vault JSON: {json_file}")
+                    results.append(True)
+                else:
+                    certs = self._read_pg_ssl_certs(ssl_subdir, as_base64=True)
+                    secret_path = self._ssl_folder / f"{secret_name}.yaml"
 
-                secret: Dict = {
-                    "apiVersion": "v1",
-                    "kind": "Secret",
-                    "metadata": {
-                        "name": secret_name,
-                        "namespace": self._namespace,
-                    },
-                    "type": "Opaque",
-                    "data": certs,
-                }
+                    secret: Dict = {
+                        "apiVersion": "v1",
+                        "kind": "Secret",
+                        "metadata": {
+                            "name": secret_name,
+                            "namespace": self._namespace,
+                        },
+                        "type": "Opaque",
+                        "data": certs,
+                    }
 
-                with open(secret_path, "w") as fh:
-                    self._yaml.dump(secret, fh)
+                    with open(secret_path, "w") as fh:
+                        self._yaml.dump(secret, fh)
 
-                self._generated_files.append(
-                    (f"WDU SSL Secret ({ssl_subdir})", secret_path, os.path.getsize(secret_path))
-                )
-                self._log_info(f"Generated WDU SSL secret: {secret_path}")
-                results.append(True)
+                    self._generated_files.append(
+                        (f"WDU SSL Secret ({ssl_subdir})", secret_path, os.path.getsize(secret_path))
+                    )
+                    self._log_info(f"Generated WDU SSL secret: {secret_path}")
+                    results.append(True)
             except Exception as e:
                 self._log_error(f"Error generating WDU SSL secret '{secret_name}': {e}")
                 if self._logger:

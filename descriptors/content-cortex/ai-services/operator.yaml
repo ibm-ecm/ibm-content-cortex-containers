@@ -17,7 +17,7 @@ metadata:
     app.kubernetes.io/instance: ibm-ccx-ai-services
     app.kubernetes.io/managed-by: ibm-ccx-ai-services
     app.kubernetes.io/name: ibm-ccx-ai-services
-    release: 26.1.0
+    release: 26.0.2
 spec:
   replicas: 1
   selector:
@@ -31,14 +31,14 @@ spec:
         productName: "IBM Content Cortex Essentials"
         productMetric: "AUTHORIZED_USER"
         productChargedContainers: ""
-        productVersion: "26.0.0"
+        productVersion: "26.0.2"
       labels:
         control-plane: ibm-ccx-ai-services-operator
         app.kubernetes.io/instance: ibm-ccx-ai-services
         app.kubernetes.io/managed-by: ibm-ccx-ai-services
         app.kubernetes.io/name: ibm-ccx-ai-services
         name: ibm-ccx-ai-services-operator
-        release: 26.1.0
+        release: 26.0.2
         com.ibm.ccxai.networking/egress-allow-all: "true"
         com.ibm.ccxai.networking/egress-allow-k8s-services: "true"
         com.ibm.ccxai.networking/egress-allow-same-namespace: "true"
@@ -95,7 +95,7 @@ spec:
           args:
             - --leader-elect
             - --health-probe-bind-address=:8081
-          image: icr.io/cpopen/ibm-ccx-ai-services-operator@sha256:7046f875ab48353e4aaee83ae275554a5c52379f8acbac6355c814e16b18094a
+          image: icr.io/cpopen/ibm-ccx-ai-services-operator@sha256:5d4198a361da40092efd62a14477ecb171dc3d2e8f2ef7522d9a141d7c90fc5c
           imagePullPolicy: IfNotPresent
           name: manager
           env:

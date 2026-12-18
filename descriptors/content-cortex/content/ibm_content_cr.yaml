@@ -17,12 +17,12 @@ metadata:
     app.kubernetes.io/instance: ibm-content
     app.kubernetes.io/managed-by: ibm-content
     app.kubernetes.io/name: ibm-content
-    release: 26.0.1
+    release: 26.0.2
 spec:
   ##########################################################################
   ## This section contains the shared configuration for all FNCM components #
   ##########################################################################
-  appVersion: 26.0.1
+  appVersion: 26.0.2
 
   ## MUST exist, used to accept ibm license; valid value only can be "true"
   license:
@@ -70,19 +70,10 @@ spec:
     ## - CCx.AR
     ## - CCx.PR
     ## - CCx.ER
-    ## IBM Content Cortex Premium:
-    ## - CCx.Pre.AU
-    ## - CCx.Pre.EP
-    ## - CCx.Pre.PE
     ## IBM Cloud Pak for Business Automation:
     ## - CP4BA.NonProd
     ## - CP4BA.Prod
     ## - CP4BA.User
-    ## IBM Content Cortex Premium Edition Add-On for CP4BA
-    ## - CCx.CP4BA.Prod.Premium
-    ## - CCx.CP4BA.Non-Prod.Premium
-    ## - CCx.CP4BA.User.Premium
-    ### Provide all the entitled license types. For example: sc_fncm_license_model: "CCx.Ess.EP,CCx.Pre.AU,CCx.AR"
     sc_fncm_license_model: "<Required>"
 
     ## Optional: You can specify a profile size for CloudPak - valid values are small,medium, large - default is small.

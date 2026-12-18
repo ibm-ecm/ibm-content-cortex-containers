@@ -17,6 +17,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from ..utilities.prerequisites_utilites import write_yaml_to_file, write_log_to_file
+from ..utilities.kubernetes_utilites import read_pod_log_text
 
 
 # Create a MustGather Class
@@ -119,7 +120,7 @@ class MustGather:
 
 
     # Function to collect secrets information.
-    def collect_secret_info(self, progress, secrets=[], content_user_secrets=[], ai_services_user_secrets=[], vault_enabled=False, operator_pods_by_type=None):
+    def collect_secret_info(self, progress, secrets=[], content_user_secrets=[], ai_services_user_secrets=[], wdu_user_secrets=[], vault_enabled=False, operator_pods_by_type=None):
 
         # Create folder for secrets if it does not exist
         secrets_folder_path = os.path.join(self._mustgather_folder, "secrets")
@@ -133,10 +134,11 @@ class MustGather:
                 self._logger.info("No operator pods provided for vault secret collection. Skipping...")
                 return
 
-            #vault supported operators
+            # vault supported operators
             operator_folder_map = {
-                "content":    "content-operator",
-                "ai-services": "ai-services-operator",
+                "content":          "content-operator",
+                "ai-services":      "ai-services-operator",
+                "enhanced-extraction": "wdu-services-operator",
             }
 
             for op_type, pods in operator_pods_by_type.items():
@@ -189,7 +191,7 @@ class MustGather:
                         else:
                             self._logger.warning(f"✗ Vault secret missing: '{secret_name}' not found in {secrets_dest} or {certs_dest}")
 
-                # Verify that every expected ai services user secrets are
+                # Verify that every expected ai services user secrets are present
                 if ai_services_user_secrets and op_type == "ai-services":
                     secrets_dest = os.path.join(op_secrets_path, "secrets")
                     certs_dest   = os.path.join(op_secrets_path, "certificates")
@@ -203,6 +205,29 @@ class MustGather:
                         collected_certs_dirs = {f for f in os.listdir(certs_dest) if os.path.isdir(os.path.join(certs_dest, f))}
 
                     for secret_name in ai_services_user_secrets:
+                        if secret_name in collected_secrets_dirs:
+                            self._logger.info(f"✓ Vault secret verified: '{secret_name}' found in {secrets_dest}")
+                        elif secret_name in collected_certs_dirs:
+                            self._logger.info(f"✓ Vault secret verified: '{secret_name}' found in {certs_dest}")
+                        else:
+                            self._logger.warning(f"✗ Vault secret missing: '{secret_name}' not found in {secrets_dest} or {certs_dest}")
+
+                # Verify WDU user secrets (ibm-ccx-wdu-providers-secret, and ibm-ccx-wdu-wxai-secret
+                # when WatsonX AI is enabled) are present in vault mode. A missing secret only
+                # logs a warning.
+                if wdu_user_secrets and op_type == "enhanced-extraction":
+                    secrets_dest = os.path.join(op_secrets_path, "secrets")
+                    certs_dest   = os.path.join(op_secrets_path, "certificates")
+
+                    collected_secrets_dirs = set()
+                    if os.path.exists(secrets_dest):
+                        collected_secrets_dirs = {f for f in os.listdir(secrets_dest) if os.path.isdir(os.path.join(secrets_dest, f))}
+
+                    collected_certs_dirs = set()
+                    if os.path.exists(certs_dest):
+                        collected_certs_dirs = {f for f in os.listdir(certs_dest) if os.path.isdir(os.path.join(certs_dest, f))}
+
+                    for secret_name in wdu_user_secrets:
                         if secret_name in collected_secrets_dirs:
                             self._logger.info(f"✓ Vault secret verified: '{secret_name}' found in {secrets_dest}")
                         elif secret_name in collected_certs_dirs:
@@ -225,6 +250,13 @@ class MustGather:
                     self._logger.info("Log already collected in the previous step. Skipping...")
                 else:
                     secret_response = self._kube.describe_secret(secret, self._namespace, progress)
+                    if not secret_response:
+                        # describe_secret() returns {} when the secret cannot be read (e.g. not
+                        # found). Do not write an empty file that looks like a collected secret.
+                        self._logger.warning(
+                            f"Secret '{secret}' not found in namespace '{self._namespace}'. "
+                            "Skipping...")
+                        continue
                     write_yaml_to_file(secret_response, path)
 
             self._logger.info("Secrets information collection completed")
@@ -482,6 +514,65 @@ class MustGather:
         except Exception as e:
             self._logger.info("Unable to retrieve pvcs, caught %s Skipping...", e)
 
+    # Function to collect every object in the namespace, regardless of owner or selected components.
+    # Output layout:
+    #   namespace-resources/<kind>/<name>.yaml           built-in kinds (StatefulSets, Jobs, ...)
+    #   custom-resources/<group>/<plural>/<name>.yaml    IBM / OLM custom resources (Redis, PG, usage metering, ...)
+    #   namespace-pods/<pod>/                            pod yaml + container logs for pods not collected elsewhere
+    def collect_namespace_resources(self, progress, collect_sensitive=False, skip_log_pods=None):
+        skip_log_pods = set(skip_log_pods or [])
+        counts = {"objects": 0, "custom_resources": 0, "pods": 0}
+        try:
+            self._logger.info("Starting namespace-wide resource collection")
+
+            objects_root = os.path.join(self._mustgather_folder, "namespace-resources")
+            for kind, items in self._kube.list_namespace_objects(self._namespace, collect_sensitive).items():
+                for name, content in items.items():
+                    kind_folder = os.path.join(objects_root, kind)
+                    os.makedirs(kind_folder, exist_ok=True)
+                    write_yaml_to_file(content, os.path.join(kind_folder, f"{name}.yaml"))
+                    counts["objects"] += 1
+
+            cr_root = os.path.join(self._mustgather_folder, "custom-resources")
+            for group, plural, name, content in self._kube.list_namespaced_custom_resources(self._namespace):
+                cr_folder = os.path.join(cr_root, group, plural)
+                os.makedirs(cr_folder, exist_ok=True)
+                write_yaml_to_file(content, os.path.join(cr_folder, f"{name}.yaml"))
+                counts["custom_resources"] += 1
+
+            pods_root = os.path.join(self._mustgather_folder, "namespace-pods")
+            for pod in self._kube.list_namespace_pods(self._namespace):
+                pod_name = pod.metadata.name
+                pod_folder = os.path.join(pods_root, pod_name)
+                os.makedirs(pod_folder, exist_ok=True)
+                write_yaml_to_file(pod, os.path.join(pod_folder, f"{pod_name}.yaml"))
+                if pod_name not in skip_log_pods:
+                    self._write_pod_logs(pod, pod_folder)
+                counts["pods"] += 1
+
+            self._logger.info(f"Namespace-wide resource collection completed: {counts}")
+        except Exception as e:
+            self._logger.info("Unable to collect namespace resources, caught %s Skipping...", e)
+        return counts
+
+    # Write logs of every container (init included) of a pod; also the previous logs of restarted containers
+    def _write_pod_logs(self, pod, pod_folder):
+        statuses = {}
+        for status in (pod.status.container_statuses or []) + (pod.status.init_container_statuses or []):
+            statuses[status.name] = status.restart_count or 0
+        containers = (pod.spec.init_containers or []) + (pod.spec.containers or [])
+        for container in containers:
+            for previous in ([False, True] if statuses.get(container.name, 0) > 0 else [False]):
+                try:
+                    logs = read_pod_log_text(
+                        self._kube.core_v1,
+                        name=pod.metadata.name, namespace=self._namespace,
+                        container=container.name, previous=previous)
+                except Exception as e:
+                    logs = f"Unable to collect logs: {e}"
+                suffix = ".previous.log" if previous else ".log"
+                write_log_to_file(logs, os.path.join(pod_folder, f"{container.name}{suffix}"))
+
     # Function to write CR file
     def write_cr_file(self, progress, name):
         try:
@@ -716,7 +807,7 @@ class MustGather:
 
         # Components that log to stdout/stderr only (collected via kubectl logs).
         # Content operator is Java/Liberty; everything else logs to stdout.
-        stdout_components = ["coremcp", "reasoning", "legalhold", "redaction", "wdu", "modelgateway"]
+        stdout_components = ["coremcp", "reasoning", "legalhold", "redaction", "guidedsearch", "wdu", "modelgateway"]
         
         # Operators that are Go or Python-based and log only to stdout.
         # Content operator is the only one that is Java/Liberty-based.
@@ -1310,6 +1401,32 @@ class MustGather:
         except Exception as e:
             self._logger.info("Unable to retrieve Redaction MCP Server, caught %s Skipping...", e)
 
+    # Function to collect Guided Search MCP Server (AI Services) information
+    def collect_guidedsearch_info(self, progress, collect_sensitive, pods=list, init_containers=list):
+
+        # Create folder for Guided Search MCP Server if it does not exist
+        guidedsearch_folder_path = os.path.join(self._mustgather_folder, "guidedsearch")
+        if not os.path.exists(guidedsearch_folder_path):
+            os.makedirs(guidedsearch_folder_path)
+
+        guidedsearch_pods = pods
+
+        self._logger.info(f"Starting Guided Search MCP Server Information Collection")
+
+        try:
+            if len(guidedsearch_pods) == 0:
+                self._logger.info(f"No Guided Search MCP Server pods found")
+                return
+
+            for pod in guidedsearch_pods:
+                self._logger.info(f"Collecting information and logs for Guided Search MCP Server pod: {pod}")
+                self.collect_pod_info(progress, guidedsearch_folder_path, pod, init_containers, "guidedsearch")
+
+            self._logger.info(f"Guided Search MCP Server information collection completed.")
+
+        except Exception as e:
+            self._logger.info("Unable to retrieve Guided Search MCP Server, caught %s Skipping...", e)
+
     # Function to write WDU CR file
     def write_wdu_cr_file(self, progress):
         try:
@@ -1406,59 +1523,35 @@ class MustGather:
         if not os.path.exists(rbac_folder_path):
             os.makedirs(rbac_folder_path)
 
+        # Files are prefixed with the operator deployment name so several operators do not overwrite each other
+        prefix = operator_details.get("deployment") or "operator"
 
-        try:
-            # Collect Role Information
-            role = operator_details["role"]
-            path = os.path.join(
-                f"{rbac_folder_path}",
-                f"role.yaml",
-            )
-            if os.path.isfile(path):
-                self._logger.info("Log already collected in the previous step. Skipping...")
-            else:
-                role_response = self._kube.describe_role(role, self._namespace)
-                if role_response is None or not role_response:
-                    self._logger.info(f"Role {role} not found in namespace {self._namespace}. Skipping...")
+        rbac_objects = [
+            ("Role", operator_details.get("role"), "role.yaml", self._kube.describe_role),
+            ("RoleBinding", operator_details.get("rolebinding"), "role_binding.yaml",
+             self._kube.describe_role_binding),
+            ("ServiceAccount", operator_details.get("service_account"), "service_account.yaml",
+             self._kube.describe_service_account),
+        ]
+
+        for kind, name, filename, describe in rbac_objects:
+            try:
+                if not name:
+                    self._logger.info(f"No {kind} resolved for {prefix}. Skipping...")
+                    continue
+
+                path = os.path.join(rbac_folder_path, f"{prefix}-{filename}")
+                if os.path.isfile(path):
+                    self._logger.info("Log already collected in the previous step. Skipping...")
+                    continue
+
+                response = describe(name, self._namespace)
+                if response is None or not response:
+                    self._logger.info(f"{kind} {name} not found in namespace {self._namespace}. Skipping...")
                 else:
-                    write_yaml_to_file(role_response, path)
-
-            # Collect RoleBinding Information
-            role_binding = operator_details["rolebinding"]
-            path = os.path.join(
-                f"{rbac_folder_path}",
-                f"role_binding.yaml",
-            )
-            if os.path.isfile(path):
-                self._logger.info("Log already collected in the previous step. Skipping...")
-            else:
-                role_binding_response = self._kube.describe_role_binding(role_binding, self._namespace)
-                if role_binding_response is None or not role_binding_response:
-                    self._logger.info(
-                        f"RoleBinding {role_binding} not found in namespace {self._namespace}. Skipping...")
-                else:
-                    write_yaml_to_file(role_binding_response, path)
-
-            # Collect ServiceAccount Information
-            service_account = operator_details["service_account"]
-            path = os.path.join(
-                f"{rbac_folder_path}",
-                f"service_account.yaml",
-            )
-            if os.path.isfile(path):
-                self._logger.info("Log already collected in the previous step. Skipping...")
-            else:
-                service_account_response = self._kube.describe_service_account(service_account, self._namespace)
-
-                if service_account_response is None or not service_account_response:
-                    self._logger.info(
-                        f"ServiceAccount {service_account} not found in namespace {self._namespace}. Skipping...")
-                else:
-                    write_yaml_to_file(service_account_response, path)
-
-
-        except Exception as e:
-            self._logger.info("Unable to retrieve RBAC information, caught %s Skipping...", e)
+                    write_yaml_to_file(response, path)
+            except Exception as e:
+                self._logger.info("Unable to retrieve %s information, caught %s Skipping...", kind, e)
 
     # Function to collect Operator information (Content or AI Services)
     def collect_operator_info(self, progress, collect_sensitive, operator_details=dict):

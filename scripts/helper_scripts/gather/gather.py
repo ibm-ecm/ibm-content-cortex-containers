@@ -57,6 +57,7 @@ class GatherOptions:
         redaction = 14
         wdu = 15
         modelgateway = 16
+        guidedsearch = 17
     # Create an enum for all Operator types
     class Operator(Enum):
         content = 1
@@ -82,6 +83,7 @@ class GatherOptions:
         self._podman_available = False
         self._skopeo_available = False
         self._sensitive_collect = False
+        self._collect_all_resources = False
         self._logger = logger
         self._console = console
         self._missing_tools = []
@@ -165,6 +167,10 @@ class GatherOptions:
     @property
     def sensitive_collect(self):
         return self._sensitive_collect
+
+    @property
+    def collect_all_resources(self):
+        return self._collect_all_resources
 
     @property
     def components(self):
@@ -922,12 +928,13 @@ class GatherOptions:
                 {'name': 'CCXMO', 'value': 10}
             ]
 
-            # AI Services operator components (values 11-14)
+            # AI Services operator components (values 11-14 and 17)
             ai_services_components = [
                 {'name': 'Core MCP', 'value': 11},
                 {'name': 'Reasoning Service', 'value': 12},
                 {'name': 'Legal Hold MCP Server', 'value': 13},
                 {'name': 'Redaction MCP Server', 'value': 14},
+                {'name': 'Guided Search MCP Server', 'value': 17},
             ]
 
             # WDU operator components (value 15)
@@ -1110,6 +1117,52 @@ class GatherOptions:
             self._logger.exception(
                 f"Exception from utility script in collect_sensitive_data function -  {str(e)}")
 
+
+    def select_all_mustgather_components(self, component_list, selected_operators):
+        """Select every deployed component for the selected operators without prompting."""
+        components = set()
+        if "content" in selected_operators:
+            components.update(c for c in component_list if c in self.OptionalComponents.__members__)
+        if "ai-services" in selected_operators:
+            components.update(["coremcp", "reasoning", "legalhold", "redaction", "guidedsearch"])
+        if "enhanced-extraction" in selected_operators:
+            components.add("wdu")
+        if "model-gateway" in selected_operators:
+            components.add("modelgateway")
+        self._components = list(components)
+
+    def collect_resource_scope(self, collect_all=None):
+        """Ask whether to collect everything in the namespace or only the selected resources."""
+        try:
+            if collect_all is None:
+                print()
+                choice = questionary.select(
+                    "What do you want to collect from the namespace?",
+                    choices=[
+                        questionary.Choice(
+                            "Collect everything (all resources, custom resources and pod logs; "
+                            "secrets and configmaps only if sensitive data collection was selected). "
+                            "Skips operator and component selection (all deployed operators and components are collected)",
+                            value=True),
+                        questionary.Choice(
+                            "Select specific resources (choose operators and components next)",
+                            value=False),
+                    ],
+                    style=Style([
+                        ('qmark', 'fg:cyan bold'),
+                        ('question', 'bold'),
+                        ('answer', 'fg:cyan bold'),
+                        ('pointer', 'fg:cyan bold'),
+                        ('highlighted', 'fg:cyan bold'),
+                    ])
+                ).ask()
+                self._collect_all_resources = handle_cancelled_prompt(
+                    choice, "Resource scope configuration cancelled by user")
+            else:
+                self._collect_all_resources = collect_all
+        except Exception as e:
+            self._logger.exception(
+                f"Exception from gather script in collect_resource_scope function -  {str(e)}")
 
     def collect_namespace(self, namespace=None):
         # namespace parameter is none when silent mode is NOT selected, hence the conditions to skip conditions if silent mode is selected
@@ -1330,7 +1383,7 @@ class GatherOptions:
                 
                 license_info_text.append("📄 ", style="bold cyan")
                 license_info_text.append("IBM Content Cortex:\n", style="bold white")
-                license_info_text.append("   https://ibm.biz/CPE_CCx_License_26_0_1\n\n", style="cyan")
+                license_info_text.append("   https://ibm.biz/CPE_CCx_License_26_0_2\n\n", style="cyan")
                 
                 license_info_text.append("📄 ", style="bold cyan")
                 license_info_text.append("Software Notices:\n", style="bold white")

@@ -29,6 +29,8 @@ The suite currently includes these primary scripts:
     Collect deployment diagnostics, logs, Kubernetes resources, and troubleshooting artifacts.
 - ``license.py``
     Verify monthly content operation usage against purchased license entitlements by querying UMS or ILMT licensing servers.
+- ``ai_services_post_deploy.py``
+    Run steps that are needed after the deployment is up. Currently configures the AI Services metadata in FileNet object stores through the Reasoning Service REST API.
 
 .. note::
 
@@ -39,7 +41,8 @@ The suite currently includes these primary scripts:
     `scripts/clean_deployment.py <scripts/clean_deployment.py>`_,
     `scripts/load_images.py <scripts/load_images.py>`_,
     `scripts/must_gather.py <scripts/must_gather.py>`_,
-    and `license.py <license.py>`_.
+    `license.py <license.py>`_,
+    and `ai_services_post_deploy.py <ai_services_post_deploy.py>`_.
 
 -----------
 Quick Start
@@ -478,11 +481,80 @@ The script collects:
 - Component-specific diagnostics (CPE, Navigator, GraphQL, CMIS)
 - Optional sensitive data when explicitly requested
 
+After the sensitive data prompt, the script asks whether to collect everything in the namespace or only specific resources. Collecting everything includes all namespace resources, custom resources and pod logs, skips the operator and component selection by collecting every deployed operator and component, and goes straight to the confirmation prompt. Secrets and ConfigMaps are included only if sensitive data collection was selected. Selecting specific resources collects only the operators and components you choose. In silent mode this is set with ``COLLECT_ALL_NAMESPACE_RESOURCES`` in ``silent_install_mustgather.toml`` (defaults to ``true``).
+
 Output is written to a ``MustGather`` working directory and then packaged as an archive for sharing. Log file is written to ``must_gather.log``.
 
 .. note::
 
     After completion, review the generated archive and logs before sending them to support to ensure they match your data handling requirements.
+
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AI Services Post Deployment: ``ai_services_post_deploy.py``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+`ai_services_post_deploy.py <ai_services_post_deploy.py>`_ groups the steps that are run after the AI Services deployment is up. More steps may be added over time.
+
+``ai_services_post_deploy.py metadata`` creates the FileNet metadata that AI Services needs (property templates, classes and document lifecycle policies) in one or more object stores. It calls ``POST /metadata/<object store>/create`` on the Reasoning Service, using a Bearer token that it gets from your OpenID Connect (OIDC) identity provider with the password grant. It works with any OIDC provider (for example Keycloak, Entra ID, Okta, IBM Verify or ADFS). Existing artifacts are skipped and missing ones are created, so the command is safe to run again.
+
+Basic usage::
+
+    python3 ai_services_post_deploy.py metadata
+
+Useful options::
+
+    python3 ai_services_post_deploy.py --help
+    python3 ai_services_post_deploy.py --verbose metadata
+    python3 ai_services_post_deploy.py --dryrun metadata
+    python3 ai_services_post_deploy.py --silent metadata
+
+Before you run it:
+
+- The AI Services deployment is running and the Reasoning Service is Ready.
+- The object store(s) already exist.
+- You are logged in to the cluster. The script reads the Reasoning Service URL from the ``reasoning-service-route`` Route in the namespace. If the Route does not exist (for example on a non-OpenShift cluster) it asks for the URL, or you can set ``REASONING_SERVICE_URL`` in silent mode.
+- You have an OIDC client that allows the password grant, and a user that is allowed to create metadata in the object store(s).
+
+The script asks for the namespace, the object store name(s), and:
+
+- **OIDC issuer URL** (required). Type the full URL yourself. It is one value that replaces a separate URL and realm, and the prompt shows examples. A trailing slash is removed. Examples:
+
+  - Keycloak: ``https://<host>/realms/<realm>``
+  - Entra ID: ``https://login.microsoftonline.com/<tenant-id>/v2.0``
+  - Okta: ``https://<org>.okta.com/oauth2/<server-id>``
+  - IBM Verify: ``https://<tenant>.verify.ibm.com/oauth2``
+  - ADFS: ``https://<host>/adfs``
+
+  The URL is checked right away by reading ``<issuer>/.well-known/openid-configuration``, which also gives the script the token endpoint. If that fails, the script says the URL is probably wrong (a missing ``/realms/<realm>`` or ``/v2.0`` is the usual cause) and asks again in interactive mode, or exits with code 1 in silent mode. If the provider reports a different issuer than the one you typed (for example Entra ID v1 vs v2), the reported value is used and a warning is shown.
+
+- **Client ID**, **client secret**, **user name** and **password** (required).
+- **Scopes** (optional, ``SCOPES`` in silent mode). Leave empty to send no scope, which is what Keycloak needs because it uses the default scopes of the client. Other identity providers such as Entra ID, Okta and ADFS usually require a scope, for example ``api://<application-id>/.default`` for Entra ID. Separate several scopes with spaces.
+- **Identity provider CA certificate** (optional, ``IDP_CA_CERT`` in silent mode). Only needed when the provider uses a self-signed or private CA, and only if the CA certificate stored in the deployment does not work (see below).
+- **Reasoning Service CA certificate** (optional, ``SERVICE_CA_CERT`` in silent mode). Same idea for the Reasoning Service. It is a separate setting: the identity provider CA is never used for the Reasoning Service, or the other way around.
+- **Token endpoint** (optional, silent mode only, ``TOKEN_ENDPOINT``). Only for the rare provider that does not support discovery. When it is set, the issuer URL is not checked.
+
+The client secret and password are never written to the log or the screen.
+
+TLS certificates of the identity provider and the Reasoning Service are verified. A private CA or a self-signed certificate is normal for both, so when a certificate is not trusted the script works through these steps, one endpoint at a time:
+
+1. It tries the CA certificate that is already stored in the secrets of the deployment.
+
+   - Identity provider: the secrets listed in ``trusted_certificate_list`` of the Content and AI Services custom resources (for example ``ibm-idp-ssl-secret``).
+   - Reasoning Service: the secret named by ``root_ca_secret`` in the custom resources, or ``content-root-ca`` when none is named.
+
+   Only the public certificate is read. A private key that is stored in the same secret is never read, written to a file or logged. The certificate is kept in a temporary file that is deleted when the script ends, and the screen shows which secret was used.
+2. If that does not work (or no secret holds a certificate), interactive mode asks for the path of the CA certificate file. Silent mode never prompts: it uses ``IDP_CA_CERT`` or ``SERVICE_CA_CERT`` when set, and otherwise fails with a message that names the setting.
+3. If you have no certificate file, interactive mode asks whether to continue without verifying the certificate. Silent mode does this only when ``VERIFY_TLS = false`` is set in the configuration file.
+
+A CA certificate you set yourself is never replaced by the one from the deployment.
+
+Both certificates are checked up front, before the client ID, secret and password are asked for, so a certificate problem is solved first: the identity provider right after the issuer URL, then the Reasoning Service. The Reasoning Service check is a plain request to its URL, sent without a token or any credentials. Any HTTP answer, even an error such as 401 or 404, means the certificate was accepted. If the service cannot be reached at all, the script only warns and checks the certificate again when it configures the metadata. In silent mode both checks run before the first token is requested. Neither check sends anything in a dry run. Interactive mode shows on the screen which CA certificate verified each endpoint, and silent mode writes it to the log.
+
+.. note::
+
+    ``silent_install_aiservicespostdeploy.toml`` contains a client secret and a password. Do not commit it after you fill it in, and clear the values when you are done.
+
+Log file is written to ``ai_services_post_deploy.log``.
 
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 License Compliance: ``license.py``
@@ -564,6 +636,7 @@ Available configuration files:
 - `silent_install_cleandeployment.toml <scripts/silent_config/silent_install_cleandeployment.toml>`_
 - `silent_install_loadimages.toml <scripts/silent_config/silent_install_loadimages.toml>`_
 - `silent_install_mustgather.toml <scripts/silent_config/silent_install_mustgather.toml>`_
+- `silent_install_aiservicespostdeploy.toml <scripts/silent_config/silent_install_aiservicespostdeploy.toml>`_
 
 ``license.py setup`` also supports ``--silent`` to write placeholder configuration
 files without launching the interactive wizard::
@@ -578,6 +651,7 @@ Typical silent mode examples::
     python3 clean_deployment.py --silent
     python3 load_images.py --silent push
     python3 must_gather.py --silent
+    python3 ai_services_post_deploy.py --silent metadata
     python3 license.py setup --silent
 
 Review and update the matching TOML file before running a silent workflow.
@@ -588,21 +662,23 @@ Logs and Generated Output
 
 Each script writes a log file in the current working directory:
 
-+----------------------------+----------------------------------+
-| Script                     | Log file                         |
-+============================+==================================+
-| ``prerequisites.py``       | ``prerequisites.log``            |
-+----------------------------+----------------------------------+
-| ``deploy_operator.py``     | ``deployoperator.log``           |
-+----------------------------+----------------------------------+
-| ``upgrade_deployment.py``  | ``upgradedeployment.log``        |
-+----------------------------+----------------------------------+
-| ``clean_deployment.py``    | ``cleandeployment.log``          |
-+----------------------------+----------------------------------+
-| ``load_images.py``         | ``loadimages.log``               |
-+----------------------------+----------------------------------+
-| ``must_gather.py``         | ``must_gather.log``              |
-+----------------------------+----------------------------------+
++--------------------------------+---------------------------------+
+| Script                         | Log file                        |
++================================+=================================+
+| ``prerequisites.py``           | ``prerequisites.log``           |
++--------------------------------+---------------------------------+
+| ``deploy_operator.py``         | ``deployoperator.log``          |
++--------------------------------+---------------------------------+
+| ``upgrade_deployment.py``      | ``upgradedeployment.log``       |
++--------------------------------+---------------------------------+
+| ``clean_deployment.py``        | ``cleandeployment.log``         |
++--------------------------------+---------------------------------+
+| ``load_images.py``             | ``loadimages.log``              |
++--------------------------------+---------------------------------+
+| ``must_gather.py``             | ``must_gather.log``             |
++--------------------------------+---------------------------------+
+| ``ai_services_post_deploy.py`` | ``ai_services_post_deploy.log`` |
++--------------------------------+---------------------------------+
 
 Additional generated output may include:
 
@@ -623,9 +699,10 @@ For a new deployment, the typical workflow is:
 1. If using a private registry or air-gap environment, run `load_images.py <scripts/load_images.py>`_ to push images first.
 2. Deploy operators with `deploy_operator.py <scripts/deploy_operator.py>`_, including any required supporting operators such as License Service and Usage Metering. See `Air-gap settings`_ below.
 3. Run `prerequisites.py <scripts/prerequisites.py>`_ in ``gather``, ``generate``, and ``validate`` modes.
-4. Use `upgrade_deployment.py <scripts/upgrade_deployment.py>`_ for lifecycle upgrades after initial deployment.
-5. Use `clean_deployment.py <scripts/clean_deployment.py>`_ when removing deployments or operators.
-6. Use `must_gather.py <scripts/must_gather.py>`_ when troubleshooting or collecting support data.
+4. After the AI Services deployment is running, use `ai_services_post_deploy.py <scripts/ai_services_post_deploy.py>`_ ``metadata`` to configure the metadata in your object store(s).
+5. Use `upgrade_deployment.py <scripts/upgrade_deployment.py>`_ for lifecycle upgrades after initial deployment.
+6. Use `clean_deployment.py <scripts/clean_deployment.py>`_ when removing deployments or operators.
+7. Use `must_gather.py <scripts/must_gather.py>`_ when troubleshooting or collecting support data.
 
 ------------------
 Air-gap settings

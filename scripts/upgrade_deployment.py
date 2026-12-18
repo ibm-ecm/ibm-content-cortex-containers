@@ -68,7 +68,9 @@ from helper_scripts.utilities.utilities import (
     create_version_info, create_current_operator_info
 )
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 # ---------------------------------------------------------------------------
 # DBACLD-261229 feature gate — enabled Oct 9 (26.0.1 post-GA)
@@ -418,10 +420,9 @@ def run_deployment_upgrade():
     """
     Run the deployment upgrade for an IBM Content Cortex deployment.
 
-    Handles three scenarios:
-    - Content only (FNCMCluster CR present, CCXAIServices absent)
-    - AI Services only (CCXAIServices CR present, FNCMCluster absent)
-    - Combined (both CRs present)
+    Handles any combination of the deployed CRs:
+    - Content (FNCMCluster), AI Services (CCXAIServices) and Enhanced Extraction
+      (CCXWDUServices) CRs, each optional, plus Model Gateway / Redis operand CRs
 
     For each detected CR:
     - Backs up the current deployed CR configuration
@@ -435,11 +436,12 @@ def run_deployment_upgrade():
     """
     _content_present = state["upgrade"]._cr_present
     _ai_svcs_present = state["upgrade"]._ai_services_cr_present
+    _wdu_present = state["upgrade"].wdu_cr_present
     _operands_present = state["upgrade"].operand_crs_present
 
     # Defensive gate — should already have been caught by main(), but kept as a
     # safety net in case run_deployment_upgrade() is called directly in tests.
-    if not _content_present and not _ai_svcs_present and not _operands_present:
+    if not _content_present and not _ai_svcs_present and not _wdu_present and not _operands_present:
         print()
         print(Panel(
             f"[bold red]✗ No IBM Content Cortex Deployment Found[/bold red]\n\n"
@@ -447,11 +449,13 @@ def run_deployment_upgrade():
             f"[bold white]At least one of the following must exist:[/bold white]\n"
             f"  • FNCMCluster (Content Operator)\n"
             f"  • CCXAIServices (AI Services Operator)\n"
+            f"  • CCXWDUServices (Enhanced Extraction Operator)\n"
             f"  • modelgateway (Model Gateway Operator)\n"
             f"  • rediscps (Redis Operator)\n\n"
             f"[yellow]💡 Tip:[/yellow]\n"
             f"  [cyan]kubectl get fncmclusters -n {state['setup']._namespace}[/cyan]\n"
             f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]\n"
+            f"  [cyan]kubectl get ccxwduservices -n {state['setup']._namespace}[/cyan]\n"
             f"  [cyan]kubectl get modelgateway,rediscps -n {state['setup']._namespace}[/cyan]",
             title="[bold red]❌ Deployment Not Found[/bold red]",
             border_style="red",
@@ -459,7 +463,7 @@ def run_deployment_upgrade():
             expand=False,
         ))
         state["logger"].error(
-            f"No FNCMCluster, CCXAIServices, Model Gateway or Redis CR found in namespace "
+            f"No FNCMCluster, CCXAIServices, CCXWDUServices, Model Gateway or Redis CR found in namespace "
             f"{state['setup']._namespace}")
         raise typer.Exit(code=1)
 
@@ -483,6 +487,8 @@ def run_deployment_upgrade():
         _det.append("FNCMCluster (Content Operator)\n",    style="white" if _content_present  else "dim")
         _det.append("  ✓ " if _ai_svcs_present  else "  – ", style="bold green" if _ai_svcs_present  else "dim")
         _det.append("CCXAIServices (AI Services Operator)\n", style="white" if _ai_svcs_present else "dim")
+        _det.append("  ✓ " if _wdu_present else "  – ", style="bold green" if _wdu_present else "dim")
+        _det.append("CCXWDUServices (Enhanced Extraction Operator)\n", style="white" if _wdu_present else "dim")
         _det.append("  ✓ " if _operands_present else "  – ", style="bold green" if _operands_present else "dim")
         _det.append("Model Gateway / Redis", style="white" if _operands_present else "dim")
         for _op in state["upgrade"].operand_crs:
@@ -505,12 +511,14 @@ def run_deployment_upgrade():
     # Get per-CR update lists and folder path
     content_update_list    = state["upgrade"].updates_list
     ai_services_update_list = state["upgrade"].ai_updates_list
+    wdu_update_list = state["upgrade"].wdu_updates_list
     folder_path = state["upgrade"].download_location
 
     print()
     deployment_info = upgrade_deployment_details(
         content_update_list, ai_services_update_list, state["version_details"], folder_path,
-        operand_updates_list=state["upgrade"].operand_updates_list)
+        operand_updates_list=state["upgrade"].operand_updates_list,
+        wdu_update_list=wdu_update_list)
     print(deployment_info)
     print()
 
@@ -1206,6 +1214,10 @@ def main(ctx: typer.Context,
     _ai_full_cr_path = os.path.join(descriptor_path, "content-cortex", "ai-services", "ibm_ai_services_full_cr.yaml")
     if os.path.exists(_ai_full_cr_path):
         required_files.append(_ai_full_cr_path)
+    # WDU full CR is optional too — only needed to upgrade an existing CCXWDUServices CR.
+    _wdu_full_cr_path = os.path.join(descriptor_path, "wdu", "ibm_wdu_services_full_cr.yaml")
+    if os.path.exists(_wdu_full_cr_path):
+        required_files.append(_wdu_full_cr_path)
 
     # Validate prerequisites
     state["logger"].info(f"Checking pre-requisite tools")
@@ -1305,10 +1317,12 @@ def main(ctx: typer.Context,
         for _key in ("model-gateway", "redis")
     }
 
-    # At least one CR (FNCMCluster, CCXAIServices, Model Gateway or Redis) must be present.
+    # At least one CR (FNCMCluster, CCXAIServices, CCXWDUServices, Model Gateway or Redis) must be present.
     _content_present  = state["upgrade"]._cr_present
     _ai_svcs_present  = state["upgrade"]._ai_services_cr_present
-    if not _content_present and not _ai_svcs_present and not state["upgrade"].operand_crs_present:
+    _wdu_present      = state["upgrade"].wdu_cr_present
+    if (not _content_present and not _ai_svcs_present and not _wdu_present
+            and not state["upgrade"].operand_crs_present):
         print()
         print(Panel(
             f"[bold red]✗ No IBM Content Cortex Deployment Found[/bold red]\n\n"
@@ -1316,11 +1330,13 @@ def main(ctx: typer.Context,
             f"[bold white]At least one of the following Custom Resources must exist:[/bold white]\n"
             f"  • FNCMCluster (Content Operator)\n"
             f"  • CCXAIServices (AI Services Operator)\n"
+            f"  • CCXWDUServices (Enhanced Extraction Operator)\n"
             f"  • modelgateway (Model Gateway Operator)\n"
             f"  • rediscps (Redis Operator)\n\n"
             f"[yellow]💡 Tip:[/yellow] Use these commands to verify:\n"
             f"  [cyan]kubectl get fncmclusters -n {state['setup']._namespace}[/cyan]\n"
             f"  [cyan]kubectl get ccxaiservices -n {state['setup']._namespace}[/cyan]\n"
+            f"  [cyan]kubectl get ccxwduservices -n {state['setup']._namespace}[/cyan]\n"
             f"  [cyan]kubectl get modelgateway,rediscps -n {state['setup']._namespace}[/cyan]",
             title="[bold red]❌ Deployment Not Found[/bold red]",
             border_style="red",
@@ -1328,7 +1344,7 @@ def main(ctx: typer.Context,
             expand=False,
         ))
         state["logger"].error(
-            f"No FNCMCluster, CCXAIServices, Model Gateway or Redis CR found in namespace "
+            f"No FNCMCluster, CCXAIServices, CCXWDUServices, Model Gateway or Redis CR found in namespace "
             f"{state['setup']._namespace}")
         exit(1)
 

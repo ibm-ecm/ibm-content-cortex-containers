@@ -1673,12 +1673,34 @@ class _WDUStorageConfig(BaseModel):
     )
 
 
+class _WDUVaultConfig(BaseModel):
+    """WDU [vault] section — standalone-mode vault configuration."""
+
+    VAULT_ENABLED: bool = Field(False, description="Enable HashiCorp Vault for secret management")
+    VAULT_URL: Optional[str] = Field(None, description="Vault server URL")
+    VAULT_ROLE: Optional[str] = Field(None, description="Vault Kubernetes authentication role")
+    VAULT_PATH: Optional[str] = Field("secret/data", description="Vault KV secrets engine path")
+    VAULT_CERT_PATH: Optional[str] = Field("", description="Path to Vault CA certificate")
+
+    @model_validator(mode='after')
+    def validate_vault_config(self) -> '_WDUVaultConfig':
+        """Validate vault configuration when vault is enabled."""
+        if self.VAULT_ENABLED:
+            if not self.VAULT_URL or self.VAULT_URL == '<Required>':
+                raise ValueError("VAULT_URL is required when VAULT_ENABLED is true")
+            if not self.VAULT_ROLE or self.VAULT_ROLE == '<Required>':
+                raise ValueError("VAULT_ROLE is required when VAULT_ENABLED is true")
+            if not self.VAULT_PATH or self.VAULT_PATH == '<Required>':
+                raise ValueError("VAULT_PATH is required when VAULT_ENABLED is true")
+        return self
+
+
 class WDUConfig(BaseModel):
     """WDU (Enhanced Extraction) property file validation model.
 
     The TOML is written with [postgres_session] and [postgres_transaction] sections
     (both duplicated from the single [postgres] source in wdu_property.json).
-    The [wxai] and [storage] sections are also parsed as nested sub-models when present.
+    The [wxai], [storage], and [vault] sections are also parsed as nested sub-models when present.
     """
 
     # Code-level defaults — not written to the property file
@@ -1707,6 +1729,10 @@ class WDUConfig(BaseModel):
     # Stand-alone mode storage class configuration ([storage] section).
     storage: Optional[_WDUStorageConfig] = Field(
         None, description="Storage class configuration for stand-alone WDU deployment ([storage])"
+    )
+    # Stand-alone mode vault configuration ([vault] section).
+    vault: Optional[_WDUVaultConfig] = Field(
+        None, description="Vault secret management configuration for stand-alone WDU deployment ([vault])"
     )
 
     @model_validator(mode='after')
@@ -1789,6 +1815,7 @@ class ReadPropWDU(ReadProp):
       - External-postgres connection fields (HOSTNAME, USERNAME, PASSWORD, PORT,
         DATABASE_NAME) when USE_IBM_CNPG=false
       - postgres.SSL_ENABLED / SSL_MODE cross-field rule
+      - [vault] section fields when present and VAULT_ENABLED=true
     """
 
     VALIDATION_MODELS = {'default': WDUConfig}
@@ -1798,6 +1825,58 @@ class ReadPropWDU(ReadProp):
         """Initialize WDU property reader."""
         super().__init__(propertyfile, logger, console)
         self._run_pydantic_validation()
+
+    def _check_required_fields(self, data: Dict[str, Any], path: Optional[List[str]] = None) -> None:
+        """Override to handle vault fields conditionally based on [vault].VAULT_ENABLED."""
+        if path is None:
+            path = []
+
+        vault_data = data if (path == ['vault'] or (len(path) > 0 and path[-1] == 'vault')) else data.get('vault', {})
+        if not isinstance(vault_data, dict):
+            vault_data = {}
+        vault_enabled = vault_data.get('VAULT_ENABLED', False)
+        vault_required_fields = {'VAULT_URL', 'VAULT_ROLE', 'VAULT_PATH'}
+        vault_optional_fields = {'VAULT_CERT_PATH'}
+
+        for key, value in data.items():
+            current_path = path + [key]
+
+            # In the [vault] section, skip vault fields when vault is not enabled
+            if path == ['vault'] or (len(path) > 0 and path[-1] == 'vault'):
+                if not vault_enabled and (key in vault_required_fields or key in vault_optional_fields):
+                    continue
+                if key in vault_optional_fields:
+                    continue
+
+            if isinstance(value, dict):
+                self._check_required_fields(value, current_path)
+            elif isinstance(value, list):
+                if '<Required>' in value:
+                    self._has_required_fields = True
+                    self._validation_errors.append({
+                        'loc': tuple(current_path),
+                        'msg': 'Required field contains placeholder value',
+                        'type': 'value_error.required'
+                    })
+                    file_name = self._prop_filepath.name
+                    if file_name not in self.required_fields:
+                        self.required_fields[file_name] = []
+                    self.required_fields[file_name].append((current_path, value))
+            elif value == '<Required>' or value == '':
+                field_name = current_path[-1] if current_path else ''
+                if field_name in self.OPTIONAL_EMPTY_FIELDS:
+                    continue
+
+                self._has_required_fields = True
+                self._validation_errors.append({
+                    'loc': tuple(current_path),
+                    'msg': 'Required field is empty or contains placeholder',
+                    'type': 'value_error.required'
+                })
+                file_name = self._prop_filepath.name
+                if file_name not in self.required_fields:
+                    self.required_fields[file_name] = []
+                self.required_fields[file_name].append((current_path, value))
 
     def _run_pydantic_validation(self) -> None:
         """Run WDUConfig Pydantic validation on the loaded properties."""

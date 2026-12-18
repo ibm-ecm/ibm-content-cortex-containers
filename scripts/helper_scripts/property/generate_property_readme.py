@@ -54,6 +54,7 @@ class GeneratePropertyReadme:
         # Determine which operators are deployed
         self._has_content = gather_obj.has_content_operator() if hasattr(gather_obj, 'has_content_operator') else False
         self._has_ai_services = gather_obj.has_ai_services_operator() if hasattr(gather_obj, 'has_ai_services_operator') else False
+        self._has_wdu = gather_obj.has_wdu_operator() if hasattr(gather_obj, 'has_wdu_operator') else False
         
         # Determine authentication type
         self._auth_type = gather_obj.auth_type if hasattr(gather_obj, 'auth_type') else None
@@ -139,6 +140,8 @@ class GeneratePropertyReadme:
             operators.append("Content Operator")
         if self._has_ai_services:
             operators.append("AI Services Operator")
+        if self._has_wdu:
+            operators.append("Enhanced Extraction (WDU) Operator")
         
         operator_text = " and ".join(operators) if operators else "Unknown"
         
@@ -221,6 +224,10 @@ that will be used during the **generate** mode to create Kubernetes resources.
                 "AI Services integration with Content",
                 "AI Services Operator"
             ),
+            "ccx-wdu.toml": (
+                "Watson Document Understanding (WDU) configuration",
+                "Enhanced Extraction (WDU) Operator"
+            ),
         }
         
         return metadata.get(filename, ("Configuration file", "Varies"))
@@ -247,6 +254,7 @@ that will be used during the **generate** mode to create Kubernetes resources.
             "content_components_options.toml": self._describe_custom_components_file,
             "aiservices_providers.toml": self._describe_aiservices_file,
             "aiservices_integration.toml": self._describe_aiservices_integration_file,
+            "ccx-wdu.toml": self._describe_wdu_file,
         }
         
         generator = sections.get(filename)
@@ -640,6 +648,54 @@ If GRAPHQL_ENDPOINT starts with `http://` (non-SSL), no certificate is required 
 - This file is only created when AI Services Operator is deployed
 - Required for AI Services to communicate with Content Operator
 - Ensures proper authentication and secure communication
+
+"""
+
+    def _describe_wdu_file(self) -> str:
+        """Describe WDU property file."""
+        return """### ccx-wdu.toml
+
+**Purpose**: Configures Watson Document Understanding (WDU) for Enhanced Extraction.
+
+**Key Properties**:
+
+- **WDU_ENABLE_WXAI**: Enable WatsonX AI for Key-Value Pair (KVP) extraction (true/false)
+- **FS_GROUP_ID**: Filesystem group ID for WDU pods (CNCF/non-OCP platforms only)
+
+**WatsonX AI Configuration** (`[wxai]` section, required when `WDU_ENABLE_WXAI = true`):
+- **WXAI_API_KEY**: IBM watsonx.ai API key
+- **WXAI_URL**: Service endpoint URL (default: `https://us-south.ml.cloud.ibm.com`)
+- **WXAI_VERSION**: API version date (default: `2024-03-14`)
+- **WXAI_PROVIDER**: Provider type (default: `watsonx`)
+- **WXAI_IMAGE_DESCRIPTION_MODEL_ID**: Model ID for image description
+- **WXAI_IMAGE_DESCRIPTION_SPACE_ID**: Space ID for image description
+- **WXAI_KVP_MODEL_ID**: Model ID for KVP extraction
+- **WXAI_KVP_SPACE_ID**: Space ID for KVP extraction
+- **WXAI_SEMANTIC_KVP_MODEL_ID**: Model ID for semantic KVP extraction
+- **WXAI_SEMANTIC_KVP_SPACE_ID**: Space ID for semantic KVP extraction
+
+**PostgreSQL Configuration** (`[postgres_session]` and `[postgres_transaction]` sections):
+- **USE_IBM_CNPG**: Use IBM-managed Cloud Native PostgreSQL (true/false)
+- **HOSTNAME**: PostgreSQL hostname (when `USE_IBM_CNPG = false`)
+- **PORT**: PostgreSQL port (default: `5432`)
+- **DATABASE_NAME**: PostgreSQL database name (default: `wdu`)
+- **USERNAME**: PostgreSQL username
+- **PASSWORD**: PostgreSQL password
+- **SSL_ENABLED**: Enable SSL connection (true/false)
+- **SSL_MODE**: SSL verification mode (`require`, `verify-ca`, `verify-full`)
+
+**Storage Configuration** (`[storage]` section, standalone WDU only):
+- **FAST_FILE_STORAGE_CLASSNAME**: Storage class name for WDU PVCs (must support ReadWriteMany)
+
+**Secret Management (Vault)** (`[vault]` section, standalone WDU only):
+
+| Property | Required | Type | Validation | Description |
+|----------|----------|------|------------|-------------|
+| VAULT_ENABLED | Yes | Boolean | true/false | Use HashiCorp Vault instead of Kubernetes Secrets |
+| VAULT_URL | Conditional | String | Valid URL | Vault server URL (required if VAULT_ENABLED=true) |
+| VAULT_ROLE | Conditional | String | - | Vault Kubernetes auth role (required if VAULT_ENABLED=true) |
+| VAULT_PATH | Conditional | String | - | Vault KV secrets engine path (default: secret/data) |
+| VAULT_CERT_PATH | No | String | File path | Path to Vault CA certificate for TLS verification |
 
 """
     

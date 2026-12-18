@@ -20,16 +20,8 @@ spec:
     entitlementKeySecret: ibm-ccx-ls-secret
   datasource: datacollector
   gatewayEnabled: true
-  features:
-    customResourcesEnabled: true
-    kubeRBACAuthEnabled: true
-    nodeCpuCappingEnabled: true
-    nssEnabled: false
-    operandRequestsEnabled: true
   httpsEnable: true
   imagePullSecrets:
     - ibm-entitlement-key
-  ## Optional: Set private image registry for licensing operand containers
-  # imageRegistry: cp.icr.io
-  version: 4.2.27
+  version: 4.2.28
 

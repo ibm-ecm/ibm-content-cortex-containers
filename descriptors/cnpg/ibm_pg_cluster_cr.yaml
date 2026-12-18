@@ -28,15 +28,11 @@ metadata:
 spec:
   ## Number of PostgreSQL instances in the cluster (primary + replicas).
   ## Minimum 1 for development, 3 recommended for production HA.
-  instances: 1
+  instances: 3
 
-  ## PostgreSQL image. Must match an image available in the ImageCatalog
-  ## The ImageCatalog is created by the CNPG operator and contains the images for the PostgreSQL version supported by the operator.
-  imageCatalogRef:
-    apiGroup: pg.ibm.com
-    kind: ImageCatalog
-    name: ibm-pg-operator-operand-image-catalog
-    major: 17
+  ## PostgreSQL major version. Supported values: 16, 17, 18
+  ## Must match an image available in the ImageCatalog installed by the operator.
+  imageName: "<Required: e.g. icr.io/cpopen/ibm-pg/ibm-pg-17:17.10-v28.4.0>"
 
   ## Image pull secret for the operand images
   imagePullSecrets:
@@ -66,14 +62,6 @@ spec:
     requests:
       cpu: 500m
       memory: 512Mi
-
-  ## Initial Database Setup (optional)
-  bootstrap:
-    initdb:
-      database: <database-name> 
-      owner: <database-user> 
-      secret:
-        name: ibm-pg-db-secret
 
   ## Optional: Affinity / tolerations / node selectors
   # affinity:

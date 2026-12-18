@@ -71,15 +71,22 @@ STATE_SECRET_MODE = "none"
 # Configure model providers for this deployment.
 # Each [PROVIDER_N] section defines a provider and its models.
 #
+# Note: Number your providers in order: [PROVIDER_1], [PROVIDER_2], [PROVIDER_3].
+# If you skip a number (e.g., [PROVIDER_1] then [PROVIDER_3] without [PROVIDER_2]),
+# the script will stop reading and ignore any providers after the gap.
+#
+# To add more models to a provider, just copy and paste the [[PROVIDER_N.MODELS]]
+# block underneath that provider.
+#
 # Supported provider types (PROVIDER_TYPE):
-#   azure-openai, watsonxai, openai
+#   azure-openai, watsonxai, openai, redhatai
 #
 # Provider credentials set in a provider's table below are used for that provider.
 # Any credential not set there must be exported as an environment variable
 # before running the script.
 #
-# Exactly ONE model across ALL providers must have DEFAULT = true.
-# That model becomes the active_llm written into ibm-providers-config-secret.
+# To set the active LLM for your cluster, set ACTIVE_LLM = true on that provider.
+# Exactly one provider must be marked with ACTIVE_LLM = true.
 
 # ----------------------------------------------------
 # Example: Azure OpenAI
@@ -87,6 +94,7 @@ STATE_SECRET_MODE = "none"
 [PROVIDER_1]
 NAME = "my-azure-provider"
 PROVIDER_TYPE = "azure-openai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # DESCRIPTION = ""                        # Optional — provider description
 AZURE_OPENAI_API_KEY = "<Required>"
 AZURE_OPENAI_RESOURCE_NAME = "<Required>"
@@ -95,6 +103,7 @@ AZURE_OPENAI_API_VERSION = "2024-12-01-preview"
 [[PROVIDER_1.MODELS]]
 ID = "<Required>"
 DEFAULT = true
+
 # Optional — defaults shown below are used if omitted:
 # ALIAS = ""                              # Alias to use instead of model ID in inference API calls and patch-secret
 # DESCRIPTION = ""                        # Optional — model description
@@ -103,12 +112,18 @@ DEFAULT = true
 # TIMEOUT = 120
 # CONTEXT_WINDOW_TOKEN_LIMIT = 272000
 
+# To configure multiple models under this provider, uncomment and copy-paste this block:
+# [[PROVIDER_1.MODELS]]
+# ID = "text-embedding-3-large"
+# ALIAS = "azure/text-embedding-3-large"
+
 # ----------------------------------------------------
 # Example: watsonx.ai SaaS  (uncomment to use)
 # ----------------------------------------------------
 # [PROVIDER_2]
 # NAME = "my-watsonx-saas"
 # PROVIDER_TYPE = "watsonxai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # DESCRIPTION = ""                        # Optional — provider description
 # WATSONXAI_API_KEY = "<Required>"
 # WATSONXAI_BASE_URL = "https://us-south.ml.cloud.ibm.com"
@@ -117,6 +132,8 @@ DEFAULT = true
 #
 # [[PROVIDER_2.MODELS]]
 # ID = "ibm/granite-3-8b-instruct"
+# DEFAULT = true
+
 # ALIAS = ""                              # Optional
 # DESCRIPTION = ""                        # Optional
 # CONTEXT_WINDOW_TOKEN_LIMIT = 131072
@@ -127,6 +144,7 @@ DEFAULT = true
 # [PROVIDER_3]
 # NAME = "my-watsonx-lwe"
 # PROVIDER_TYPE = "watsonxai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # DESCRIPTION = ""                        # Optional — provider description
 # WATSONXAI_API_KEY = "<Required>"
 # WATSONXAI_BASE_URL = "<Required>"
@@ -134,6 +152,8 @@ DEFAULT = true
 #
 # [[PROVIDER_3.MODELS]]
 # ID = "ibm/granite-3-8b-instruct"
+# DEFAULT = true
+
 # ALIAS = ""                              # Optional
 # DESCRIPTION = ""                        # Optional
 # CONTEXT_WINDOW_TOKEN_LIMIT = 131072
@@ -144,12 +164,34 @@ DEFAULT = true
 # [PROVIDER_4]
 # NAME = "my-openai"
 # PROVIDER_TYPE = "openai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # DESCRIPTION = ""                        # Optional — provider description
 # OPENAI_API_KEY = "<Required>"
 # OPENAI_BASE_URL = "https://api.openai.com/v1"
 #
 # [[PROVIDER_4.MODELS]]
 # ID = "gpt-4o"
+# DEFAULT = true
+
+# ALIAS = ""                              # Optional
+# DESCRIPTION = ""                        # Optional
+
+# ----------------------------------------------------
+# Example: Red Hat AI  (uncomment to use)
+# ----------------------------------------------------
+# [PROVIDER_5]
+# NAME = "my-redhatai"
+# PROVIDER_TYPE = "redhatai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
+# DESCRIPTION = ""                        # Optional — provider description
+# REDHATAI_API_KEY = "<Required>"         # IBM Cloud API key, used as the bearer token
+# REDHATAI_BASE_URL = "https://us-east.rhai.ibm.com"   # Optional — default shown; change for other regions
+# REDHATAI_PROJECT_ID = ""                # Optional — can instead be sent per-request via the X-IBM-Project-Id header; empty values are ignored
+#
+# [[PROVIDER_5.MODELS]]
+# ID = "<Required>"
+# DEFAULT = true
+
 # ALIAS = ""                              # Optional
 # DESCRIPTION = ""                        # Optional
 
@@ -178,11 +220,13 @@ DEFAULT = true
 # [TENANT_1.PROVIDER_1]
 # NAME = "tenant-a-openai"
 # PROVIDER_TYPE = "openai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # OPENAI_API_KEY = "<Required>"
 #
 # [[TENANT_1.PROVIDER_1.MODELS]]
 # ID = "gpt-4o"
 # DEFAULT = true
+
 #
 # [TENANT_2]
 # NAME = "tenant-b"
@@ -190,6 +234,7 @@ DEFAULT = true
 # [TENANT_2.PROVIDER_1]
 # NAME = "tenant-b-azure"
 # PROVIDER_TYPE = "azure-openai"
+# ACTIVE_LLM = true                       # Optional — set to true on exactly one provider to globally designate its default model as active_llm
 # AZURE_OPENAI_API_KEY = "<Required>"
 # AZURE_OPENAI_RESOURCE_NAME = "<Required>"
 # AZURE_OPENAI_API_VERSION = "2024-12-01-preview"
@@ -197,3 +242,4 @@ DEFAULT = true
 # [[TENANT_2.PROVIDER_1.MODELS]]
 # ID = "<Required>"
 # DEFAULT = true
+

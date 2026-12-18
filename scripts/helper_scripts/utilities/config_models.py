@@ -19,7 +19,7 @@ files using Pydantic v2, ensuring type safety and data integrity before deployme
 from enum import Enum
 from pathlib import Path
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, field_validator, model_validator, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, HttpUrl
 from pydantic_core import PydanticCustomError
 
 
@@ -213,7 +213,7 @@ class DeployOperatorConfig(BaseModel):
             raise PydanticCustomError(
                 'license_not_accepted',
                 'LICENSE_ACCEPT must be true. Review license terms at: '
-                'https://ibm.biz/CPE_CCx_License_26_0_1',
+                'https://ibm.biz/CPE_CCx_License_26_0_2',
                 {}
             )
         return v
@@ -1061,6 +1061,7 @@ class MustGatherConfig(BaseModel):
     REASONING: bool = Field(default=False, description="Collect Reasoning Service logs/config")
     LEGAL_HOLD: bool = Field(default=False, description="Collect Legal Hold MCP Server logs/config")
     REDACTION: bool = Field(default=False, description="Collect Redaction MCP Server logs/config")
+    GUIDED_SEARCH: bool = Field(default=False, description="Collect Guided Search MCP Server logs/config")
 
     # WDU component toggle
     WDU: bool = Field(default=False, description="Collect WDU (Enhanced Extraction) logs/config")
@@ -1152,6 +1153,162 @@ def validate_mustgather_config(config_dict: dict) -> tuple[bool, Optional[MustGa
             errors = [f"❌ {' -> '.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in e.errors()]
             return False, None, errors
         return False, None, [f"❌ Validation error: {str(e)}"]
+
+# ============================================================================
+# PostDeploy Silent Configuration Model
+# ============================================================================
+
+_POSTDEPLOY_PLACEHOLDER_PREFIXES = ('<', 'changeme')
+
+
+def _assert_not_placeholder(field_name: str, v: str) -> str:
+    """Raise PydanticCustomError if a required value is empty or still a template placeholder."""
+    stripped = v.strip()
+    if not stripped or stripped.startswith(_POSTDEPLOY_PLACEHOLDER_PREFIXES):
+        raise PydanticCustomError(
+            'placeholder_value',
+            f"{field_name} is not set — replace '{stripped}' with your actual value"
+        )
+    return stripped
+
+
+class PostDeployConfig(BaseModel):
+    """
+    Pydantic model for validating silent_install_aiservicespostdeploy.toml.
+    Covers the object store metadata configuration run by ai_services_post_deploy.py.
+    """
+
+    model_config = ConfigDict(validate_assignment=True, extra='ignore', str_strip_whitespace=True)
+
+    NAMESPACE: str = Field(min_length=1, max_length=63, description="Kubernetes namespace of the AI Services deployment")
+
+    # Optional: when empty the URL is discovered from the reasoning-service-route Route
+    REASONING_SERVICE_URL: str = Field(default="", description="Reasoning Service base URL (optional)")
+
+    OBJECT_STORES: list[str] = Field(min_length=1, description="Object store symbolic names")
+
+    ISSUER_URL: str = Field(description="OIDC issuer URL, e.g. https://host/realms/myrealm for Keycloak")
+    CLIENT_ID: str = Field(description="OIDC client ID")
+    CLIENT_SECRET: str = Field(description="OIDC client secret")
+    USERNAME: str = Field(description="User that is allowed to create metadata")
+    PASSWORD: str = Field(description="Password of that user")
+
+    # Optional. Empty means no scope is sent. Entra ID, Okta and ADFS usually need one.
+    SCOPES: str = Field(default="", description="Scopes requested with the token (optional)")
+    IDP_CA_CERT: str = Field(default="", description="Path to the CA certificate of the identity provider (optional)")
+    SERVICE_CA_CERT: str = Field(default="", description="Path to the CA certificate of the Reasoning Service (optional)")
+    # Only for identity providers that do not publish <issuer>/.well-known/openid-configuration
+    TOKEN_ENDPOINT: str = Field(default="", description="Token endpoint, only if discovery is not supported (optional)")
+
+    TENANT_ID: Optional[str] = Field(default=None, description="CS-Tenant-Id header for multi-tenant deployments")
+    VERIFY_TLS: bool = Field(default=True, description="Verify TLS certificates")
+
+    @field_validator('NAMESPACE')
+    @classmethod
+    def validate_namespace(cls, v: str) -> str:
+        _assert_namespace_not_placeholder(v)
+        reserved = {
+            'services', 'default', 'calico-system', 'ibm-cert-store',
+            'ibm-observe', 'ibm-system', 'ibm-odf-validation-webhook'
+        }
+        stripped = v.strip()
+        if stripped in reserved:
+            raise PydanticCustomError(
+                'reserved_namespace',
+                f"NAMESPACE '{stripped}' is reserved and cannot be used"
+            )
+        if stripped.startswith(('openshift-', 'kube-')):
+            raise PydanticCustomError(
+                'reserved_namespace_prefix',
+                f"NAMESPACE '{stripped}' uses a reserved prefix (openshift-* or kube-*)"
+            )
+        return stripped
+
+    @field_validator('OBJECT_STORES')
+    @classmethod
+    def validate_object_stores(cls, v: list[str]) -> list[str]:
+        import re
+        names = [_assert_not_placeholder('OBJECT_STORES', name) for name in v]
+        invalid = [n for n in names if not re.match(r'^[A-Za-z0-9_]+$', n)]
+        if invalid:
+            raise PydanticCustomError(
+                'invalid_object_store',
+                f"Invalid object store name(s): {', '.join(invalid)}. Use letters, digits and underscores only"
+            )
+        return names
+
+    @field_validator('ISSUER_URL')
+    @classmethod
+    def validate_issuer_url(cls, v: str) -> str:
+        stripped = _assert_not_placeholder('ISSUER_URL', v)
+        if not stripped.startswith(('http://', 'https://')):
+            raise PydanticCustomError('invalid_url', "ISSUER_URL must start with https:// (or http://)")
+        return stripped.rstrip('/')
+
+    @field_validator('IDP_CA_CERT', 'SERVICE_CA_CERT')
+    @classmethod
+    def validate_ca_cert(cls, v: str, info) -> str:
+        import os
+        stripped = v.strip()
+        if not stripped:
+            return ""
+        _assert_not_placeholder(info.field_name, stripped)
+        path = os.path.expanduser(stripped)
+        if not os.path.isfile(path):
+            raise PydanticCustomError('file_not_found', f"{info.field_name} file not found: {path}")
+        return path
+
+    @field_validator('TOKEN_ENDPOINT')
+    @classmethod
+    def validate_token_endpoint(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            return ""
+        _assert_not_placeholder('TOKEN_ENDPOINT', stripped)
+        if not stripped.startswith(('http://', 'https://')):
+            raise PydanticCustomError(
+                'invalid_url', "TOKEN_ENDPOINT must start with https:// (or http://), or be empty")
+        return stripped
+
+    @field_validator('REASONING_SERVICE_URL')
+    @classmethod
+    def validate_service_url(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            return ""
+        _assert_not_placeholder('REASONING_SERVICE_URL', stripped)
+        if not stripped.startswith(('http://', 'https://')):
+            raise PydanticCustomError(
+                'invalid_url', "REASONING_SERVICE_URL must start with https:// (or http://), or be empty")
+        return stripped.rstrip('/')
+
+    @field_validator('CLIENT_ID', 'CLIENT_SECRET', 'USERNAME', 'PASSWORD')
+    @classmethod
+    def validate_required_text(cls, v: str, info) -> str:
+        return _assert_not_placeholder(info.field_name, v)
+
+    @field_validator('TENANT_ID')
+    @classmethod
+    def validate_tenant_id(cls, v: Optional[str]) -> Optional[str]:
+        # An empty value means "not multi-tenant"
+        if v is None or not v.strip():
+            return None
+        return _assert_not_placeholder('TENANT_ID', v)
+
+
+def validate_postdeploy_config(config_dict: dict) -> tuple[bool, Optional[PostDeployConfig], list[str]]:
+    """Validate silent_install_aiservicespostdeploy.toml configuration dictionary."""
+    try:
+        validated_config = PostDeployConfig(**config_dict)
+        return True, validated_config, []
+    except Exception as e:
+        from pydantic import ValidationError
+        if isinstance(e, ValidationError):
+            errors = [f"❌ {' -> '.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in e.errors()]
+            return False, None, errors
+        return False, None, [f"❌ Validation error: {str(e)}"]
+
+
 
 
 # ============================================================================

@@ -34,7 +34,6 @@ spec:
         productName: IBM Operator for PostgreSQL
       labels:
         app.kubernetes.io/name: ibm-pg-operator
-        app.kubernetes.io/instance: ibm-pg-operator
         component-id: ibm-pg-operator
         icpdsupport/addOnId: ibm-pg-operator
         icpdsupport/app: database
@@ -63,7 +62,7 @@ spec:
         - /manager
         env:
         - name: OPERATOR_IMAGE_NAME
-          value: "icr.io/cpopen/ibm-pg-operator@sha256:07b140d513dc1a28934bf8b039335ee0f9448d503d7eb3926cfdb1afcc454018"
+          value: "<Required: icr.io/cpopen/ibm-pg-operator@sha256:DIGEST>"
         - name: OPERATOR_NAMESPACE
           valueFrom:
             fieldRef:
@@ -74,7 +73,7 @@ spec:
         - configMapRef:
             name: ibm-pg-operator-config
             optional: true
-        image: "icr.io/cpopen/ibm-pg-operator@sha256:07b140d513dc1a28934bf8b039335ee0f9448d503d7eb3926cfdb1afcc454018"
+        image: "<Required: icr.io/cpopen/ibm-pg-operator@sha256:DIGEST>"
         imagePullPolicy: Always
         livenessProbe:
           failureThreshold: 4

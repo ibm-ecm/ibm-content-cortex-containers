@@ -1571,6 +1571,13 @@ class Property:
                 props.pop("FS_GROUP_ID", None)
                 self._logger.info("WDU: omitting FS_GROUP_ID from property file (OCP/ROKS platform)")
 
+            if "vault" in props:
+                vault_enabled = getattr(self._gather, "vault_enabled", False)
+                props["vault"]["VAULT_ENABLED"]["value"] = vault_enabled
+                vault_url = getattr(self._gather, "vault_url", None)
+                if vault_enabled and vault_url:
+                    props["vault"]["VAULT_URL"]["value"] = vault_url
+
             return props
         except Exception as e:
             self._logger.exception(
@@ -1617,7 +1624,7 @@ class Property:
 
             # Write any other top-level scalar keys (future-proof).
             for key, value in wdu_properties.items():
-                if key in ("postgres", "wxai", "WDU_ENABLE_WXAI", "FS_GROUP_ID", "storage"):
+                if key in ("postgres", "wxai", "WDU_ENABLE_WXAI", "FS_GROUP_ID", "storage", "vault"):
                     continue
                 self.__write_property(doc=wdu_doc,
                                       key=key,
@@ -1711,6 +1718,26 @@ class Property:
                                                     value=value['value'],
                                                     note=value['comment'])
                     wdu_doc.add("storage", storage_section)
+
+            # [vault] section — only written for stand-alone WDU (no ccx-deployment.toml).
+            # When ccx-deployment.toml is present its VAULT_* settings take precedence.
+            if not self._gather.has_content_operator():
+                vault_props = wdu_properties.get("vault", {})
+                if vault_props:
+                    wdu_doc.add(nl())
+                    wdu_doc.add(comment("####################################################"))
+                    wdu_doc.add(comment("##          Secret Management (Vault)             ##"))
+                    wdu_doc.add(comment("##  Required when deploying WDU in stand-alone    ##"))
+                    wdu_doc.add(comment("##  mode (no ccx-deployment.toml).               ##"))
+                    wdu_doc.add(comment("##  Ignored when ccx-deployment.toml is present.  ##"))
+                    wdu_doc.add(comment("####################################################"))
+                    vault_section = table()
+                    for key, value in vault_props.items():
+                        self.__write_property_table(section=vault_section,
+                                                    key=key,
+                                                    value=value['value'],
+                                                    note=value['comment'])
+                    wdu_doc.add("vault", vault_section)
 
             f = TOMLFile(os.path.join(self._property_folder, 'ccx-wdu.toml'))
             f.write(wdu_doc)

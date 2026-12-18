@@ -1200,7 +1200,7 @@ def write_yaml_to_file(content, path):
 
 
 def write_log_to_file(content, path):
-    with open(path, 'w') as f:
+    with open(path, 'w', encoding='utf-8') as f:
         f.write(content)
 
 

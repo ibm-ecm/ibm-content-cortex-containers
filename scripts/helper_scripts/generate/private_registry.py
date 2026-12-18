@@ -85,6 +85,9 @@ _KEYTOOL_IMAGE = "cp/cp4a/common/dba-keytool-initcontainer"
 # AI Services sections verified against a live cluster.
 _AI_SERVICES = {
     "core_mcp_server_configuration": "cp/cp4a/fncm/core-mcp-server",
+    "guided_search_mcp_server_configuration": "cp/cp4a/fncm/guided-search-mcp-server",
+    "legal_hold_mcp_server_configuration": "cp/cp4a/fncm/legal-mcp-server",
+    "redaction_mcp_server_configuration": "cp/cp4a/fncm/redact-mcp-server",
     "reasoning_service_configuration": "cp/cp4a/fncm/reasoning-services",
 }
 _WDU_IMAGE_PARENT = "cp/cp4a/iadp"

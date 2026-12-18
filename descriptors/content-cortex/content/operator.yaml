@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/instance: ibm-ccx-content
     app.kubernetes.io/managed-by: ibm-content
     app.kubernetes.io/name: ibm-content
-    release: 26.0.1
+    release: 26.0.2
 spec:
   replicas: 1
   selector:
@@ -35,13 +35,13 @@ spec:
         com.ibm.fncm.networking/egress-allow-all: "true"
         com.ibm.fncm.networking/egress-allow-ldap: "true"
         com.ibm.fncm.ecm.networking/egress-allow-db: "true"
-        release: 26.0.1
+        release: 26.0.2
       annotations:
         productID: "9c2d4f167cdb411fa3b1d787eb3c7c34"
         productName: "IBM Content Cortex Essentials"
         productMetric: "AUTHORIZED_USER"
         productChargedContainers: ""
-        productVersion: "26.0.1"
+        productVersion: "26.0.2"
         includeSWCUpload: "true"
     spec:
       hostNetwork: false
@@ -91,7 +91,7 @@ spec:
       #   tolerationSeconds: 3600
       initContainers:
         - name: folder-prepare-container
-          image: "icr.io/cpopen/icp4a-content-operator@sha256:3a41c3b4b95c744650e5b990e27b825289ac46ea94f6d5282eea244f6f61bd31"
+          image: "icr.io/cpopen/icp4a-content-operator@sha256:c115eab7de97ba31d9f625254fb255e93448b60b056091ef704f34b555ae90c1"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -130,7 +130,7 @@ spec:
               cp -rp /opt/ibm/* /ibm-folder
       containers:
         - name: operator
-          image: "icr.io/cpopen/icp4a-content-operator@sha256:3a41c3b4b95c744650e5b990e27b825289ac46ea94f6d5282eea244f6f61bd31"
+          image: "icr.io/cpopen/icp4a-content-operator@sha256:c115eab7de97ba31d9f625254fb255e93448b60b056091ef704f34b555ae90c1"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

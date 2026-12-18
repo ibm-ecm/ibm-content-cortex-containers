@@ -64,6 +64,7 @@ class SilentGatherOptions(GatherOptions):
     def silent_parse_mustgather_operator_file(self):
         self.silent_namespace()
         self.silent_collect_sensitive_info()
+        self.silent_collect_resource_scope()
         self.silent_mustgather_components()
 
         collect_content = self._envfile.get("COLLECT_CONTENT_OPERATOR", True)
@@ -134,6 +135,12 @@ class SilentGatherOptions(GatherOptions):
         super().collect_sensitive_data(collected_sensitive)
         self._sensitive_collect = super().sensitive_collect
 
+    def silent_collect_resource_scope(self):
+        # Defaults to true so existing silent config files keep collecting the whole namespace
+        collect_all = self._envfile.get("COLLECT_ALL_NAMESPACE_RESOURCES", True)
+        super().collect_resource_scope(bool(collect_all))
+        self._collect_all_resources = super().collect_all_resources
+
     def silent_mustgather_components(self):
         cpe = gather_var(key="CPE", _logger=self._logger, _envfile=self._envfile, _error_list=self._error_list)
         graphql = gather_var(key="GRAPHQL", _logger=self._logger, _envfile=self._envfile,
@@ -156,6 +163,8 @@ class SilentGatherOptions(GatherOptions):
                                _error_list=self._error_list)
         redaction = gather_var(key="REDACTION", _logger=self._logger, _envfile=self._envfile,
                                _error_list=self._error_list)
+        guidedsearch = gather_var(key="GUIDED_SEARCH", _logger=self._logger, _envfile=self._envfile,
+                                  _error_list=self._error_list)
         wdu = gather_var(key="WDU", _logger=self._logger, _envfile=self._envfile,
                          _error_list=self._error_list)
         modelgateway = gather_var(key="MODEL_GATEWAY", _logger=self._logger, _envfile=self._envfile,
@@ -189,6 +198,8 @@ class SilentGatherOptions(GatherOptions):
             super().components.add("legalhold")
         if redaction is not None and redaction is True:
             super().components.add("redaction")
+        if guidedsearch is not None and guidedsearch is True:
+            super().components.add("guidedsearch")
         if wdu is not None and wdu is True:
             super().components.add("wdu")
         if modelgateway is not None and modelgateway is True:

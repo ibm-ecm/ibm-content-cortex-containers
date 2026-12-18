@@ -50,7 +50,9 @@ from helper_scripts.utilities.interface import (
     display_toml_syntax_error)
 from helper_scripts.utilities.utilities import prereq_checks
 
-__version__ = "26.1.0"
+from helper_scripts.utilities.product_version import read_product_version
+
+__version__ = read_product_version()
 
 app = typer.Typer()
 
@@ -377,9 +379,11 @@ def main(
         setup = g.GatherOptions(state["logger"], console, script_type="must_gather")
         setup.collect_namespace()
         setup.collect_sensitive_data()
+        setup.collect_resource_scope()
 
     namespace = setup.namespace
     collect_sensitive_data = setup.sensitive_collect
+    collect_all_resources = setup.collect_all_resources
 
     kube = k.KubernetesUtilities(state["logger"])
     
@@ -404,7 +408,10 @@ def main(
     }
 
     # Prompt user to select which operator(s) to collect data for
-    if not state["silent"]:
+    if collect_all_resources and not state["silent"]:
+        # Collecting everything: skip the operator prompt and try every operator, keeping those found below
+        selected_operators = list(_operator_deployment_names)
+    elif not state["silent"]:
         print()
         print(Panel.fit(
             "[bold cyan]Operator Selection[/bold cyan]\n\n"
@@ -581,6 +588,11 @@ def main(
             else:
                 state["logger"].warning(f"{selected_operator} operator not found in namespace: {operator_deployment}")
     
+    if collect_all_resources and not state["silent"] and all_operator_details:
+        # Keep only the operators that are actually deployed
+        selected_operators = [op for op in selected_operators if op in all_operator_details]
+        state["logger"].info(f"Operators found in namespace: {', '.join(selected_operators)}")
+
     # For backward compatibility, use the first operator's details as primary
     operator_present = len(all_operator_details) > 0
     operator_details = list(all_operator_details.values())[0] if operator_present else {}
@@ -601,7 +613,12 @@ def main(
         version = deployment_details["version"]
         deployments = deployment_details["components"]
 
-        if not state["silent"]:
+        if collect_all_resources and not state["silent"]:
+            # Collecting everything: skip the component prompt and select every deployed component
+            setup.select_all_mustgather_components(deployments, selected_operators)
+            components = list(setup.components)
+            state["logger"].info(f"Components for mustgather (all): {components}")
+        elif not state["silent"]:
             state["logger"].info(f"Collecting mustgather components.")
             setup.collect_mustgather_components(deployments, selected_operators)
             components = list(setup.components)
@@ -616,14 +633,9 @@ def main(
     print()
     print(summary)
 
-    # Build operator-aware text for messages
-    _selected_set = set(selected_operators)
-    _display_parts = [_operator_display_names[op] for op in _operator_display_names if op in _selected_set]
-    operator_text = " & ".join(_display_parts) if _display_parts else "Selected Operators"
-    
     if not state["silent"]:
         proceed = questionary.confirm(
-            f"🚀 Ready to collect MustGather data for {operator_text}. Proceed?",
+            "🚀 Ready to collect MustGather data. Proceed?",
             default=True,
             style=Style([
                 ('question', 'fg:cyan bold'),
@@ -642,12 +654,9 @@ def main(
         print(Panel.fit("✓ Dry Run Complete - No Data Collected", style="green"))
         exit()
     
-    # Build operator-aware start message
-    start_msg = f"🔄 Starting MustGather Collection\n{operator_text}"
-    
     print()
-    print(Panel.fit(start_msg, style="bold cyan", border_style="cyan"))
-    state["logger"].info(f"Starting MustGather for {operator_text}")
+    print(Panel.fit("🔄 Starting MustGather Collection", style="bold cyan", border_style="cyan"))
+    state["logger"].info(f"Starting MustGather for operators: {', '.join(selected_operators)}")
 
     # Initialize status tracking for Live display
     collection_status = {
@@ -655,6 +664,7 @@ def main(
         "Operator Info": {"status": "⏳ Pending", "details": ""},
         "Deployment Artifacts": {"status": "⏳ Pending", "details": ""},
         "Component Logs": {"status": "⏳ Pending", "details": ""},
+        "Namespace Resources": {"status": "⏳ Pending", "details": ""},
         "Tar File": {"status": "⏳ Pending", "details": ""}
     }
     status_lock = Lock()
@@ -703,8 +713,8 @@ def main(
     num_collections = 0
     
     # Separate components by operator family
-    content_components = [c for c in components if c not in ["coremcp", "reasoning", "legalhold", "redaction", "wdu", "modelgateway"]]
-    ai_services_components = [c for c in components if c in ["coremcp", "reasoning", "legalhold", "redaction"]]
+    content_components = [c for c in components if c not in ["coremcp", "reasoning", "legalhold", "redaction", "guidedsearch", "wdu", "modelgateway"]]
+    ai_services_components = [c for c in components if c in ["coremcp", "reasoning", "legalhold", "redaction", "guidedsearch"]]
     wdu_components = [c for c in components if c in ["wdu"]]
     model_gateway_components = [c for c in components if c in ["modelgateway"]]
     
@@ -750,6 +760,8 @@ def main(
     # Handle AI Services components separately if AI Services operator is selected
     ai_services_cr_details = {}
     ai_services_user_secrets = []
+    wdu_cr = {}          # initialised here; set inside the enhanced-extraction block below
+    wdu_user_secrets = []  # kept at function scope so collect_secret_info can always read it
     if "ai-services" in selected_operators and len(ai_services_components) > 0:
         state["logger"].info(f"Discovering AI Services CR and resources")
         ai_services_cr = kube.get_ai_services_cr(namespace, logger=state["logger"])
@@ -796,7 +808,7 @@ def main(
             # Add AI Services user-created configmaps and secrets
             # These are not owned by the CR but are referenced by the deployment
             ai_services_user_configmaps = ["ibm-ai-services-integration-config"]
-            ai_services_user_secrets = ["ibm-ai-services-oidc-secret", "ibm-ai-services-watsonx-secret"]
+            ai_services_user_secrets = ["ibm-ai-services-oidc-secret"]
             
             state["logger"].info(f"Adding AI Services user-created configmaps: {ai_services_user_configmaps}")
             if resource_type_dict and "config_map" in resource_type_dict:
@@ -829,6 +841,9 @@ def main(
                 elif component == "redaction":
                     ai_deployment_dict[component] = [d for d in deployments_found if "redaction" in d.lower()]
                     state["logger"].info(f"Found {len(ai_deployment_dict[component])} deployments for redaction: {ai_deployment_dict[component]}")
+                elif component == "guidedsearch":
+                    ai_deployment_dict[component] = [d for d in deployments_found if "guided-search" in d.lower() or "guidedsearch" in d.lower()]
+                    state["logger"].info(f"Found {len(ai_deployment_dict[component])} deployments for guidedsearch: {ai_deployment_dict[component]}")
             
             # Build pod_count_dict for AI Services components
             for component in ai_services_components:
@@ -879,7 +894,7 @@ def main(
 
             # Add WDU user-created configmaps and secrets
             wdu_user_configmaps = ["ibm-ccx-wdu-config"]
-            wdu_user_secrets = ["ibm-ccx-wdu-admin-secret", "ibm-ccx-wdu-providers-secret"]
+            wdu_user_secrets = ["ibm-ccx-wdu-providers-secret", "ibm-ccx-wdu-wxai-secret"]
             if resource_type_dict and "config_map" in resource_type_dict:
                 resource_type_dict["config_map"] = list(set(resource_type_dict["config_map"] + wdu_user_configmaps))
             elif resource_type_dict:
@@ -1159,23 +1174,37 @@ def main(
                     except Exception:
                         return False
 
-                content_cr = kube.custom_resource  
+                content_cr = kube.custom_resource
                 ai_services_cr_obj = ai_services_cr_details.get("cr", {})
+                # wdu_cr is set earlier in this function when "enhanced-extraction" is selected;
+                # fall back to {} when WDU is not part of this run.
+                wdu_cr_obj = wdu_cr if "enhanced-extraction" in selected_operators else {}
 
-                vault_enabled = _cr_vault_enabled(content_cr) or _cr_vault_enabled(ai_services_cr_obj)
+                vault_enabled = (
+                    _cr_vault_enabled(content_cr)
+                    or _cr_vault_enabled(ai_services_cr_obj)
+                    or _cr_vault_enabled(wdu_cr_obj)
+                )
                 state["logger"].info(f"Vault mode detected from CR(s): {vault_enabled}")
 
                 # Build operator_pods_by_type for vault mode.
+                # WDU secrets are mounted in the WDU operator pod at /tmp/secrets and
+                # /tmp/certificates (same layout as Content/AI Services).
                 operator_pods_by_type = {
                     op_type: op_details.get("pods", [])
                     for op_type, op_details in all_operator_details.items()
-                    if op_type in ("content", "ai-services")
+                    if op_type in ("content", "ai-services", "enhanced-extraction")
                 }
 
                 secrets = resource_type_dict["secret"]
                 if vault_enabled:
-                    # if vault enabled, remove ai services user secrets from secrets list
-                    secrets = [secret for secret in secrets if secret not in ai_services_user_secrets]
+                    # In vault mode, SPC-backed secrets are not K8s Secrets — remove them
+                    # from the list so kubectl-describe does not fail or report misleadingly.
+                    secrets = [
+                        s for s in secrets
+                        if s not in ai_services_user_secrets
+                        and s not in wdu_user_secrets
+                    ]
                 elif secrets:
                     secrets.extend(user_secrets)
                 if vault_enabled or len(secrets) > 0:
@@ -1184,6 +1213,7 @@ def main(
                         secrets,
                         user_secrets,
                         ai_services_user_secrets,
+                        wdu_user_secrets=wdu_user_secrets,
                         vault_enabled=vault_enabled,
                         operator_pods_by_type=operator_pods_by_type,
                     )
@@ -1449,6 +1479,23 @@ def main(
                                 collection_status["Component Logs"]["status"] = f"🔄 Collecting ({collected_count}/{num_collections})..."
                                 live.update(create_collection_status_table())
 
+                if component == "guidedsearch":
+                    if component not in pod_count_dict or len(pod_count_dict[component]) == 0:
+                        state["logger"].info(f"No Pods Found for Guided Search MCP Server")
+                    else:
+                        with status_lock:
+                            collection_status["Component Logs"]["details"] = "Collecting Guided Search MCP Server logs..."
+                            live.update(create_collection_status_table())
+                        for deploy in pod_count_dict[component]:
+                            must_gather.collect_guidedsearch_info(None,
+                                                                  collect_sensitive_data,
+                                                                  deploy["pods"],
+                                                                  deploy["init_containers"])
+                            collected_count += 1
+                            with status_lock:
+                                collection_status["Component Logs"]["status"] = f"🔄 Collecting ({collected_count}/{num_collections})..."
+                                live.update(create_collection_status_table())
+
                 if component == "wdu":
                     if component not in pod_count_dict or len(pod_count_dict[component]) == 0:
                         state["logger"].info(f"No Pods Found for WDU (Enhanced Extraction)")
@@ -1495,7 +1542,37 @@ def main(
                 collection_status["Component Logs"]["details"] = "No components or pods found"
                 live.update(create_collection_status_table())
         
-        # Phase 5: Create Tar File
+        # Phase 5: Collect every other resource in the namespace (Redis, PG, usage metering, jobs, ...)
+        if collect_all_resources:
+            with status_lock:
+                collection_status["Namespace Resources"]["status"] = "🔄 Collecting..."
+                collection_status["Namespace Resources"]["details"] = "StatefulSets, Jobs, CRs, pods..."
+                live.update(create_collection_status_table())
+
+            # Pods whose logs were already collected by the component/operator phases
+            collected_pods = set()
+            for deployments in pod_count_dict.values():
+                for deploy in deployments:
+                    collected_pods.update(deploy.get("pods") or [])
+            for op_details in all_operator_details.values():
+                collected_pods.update(op_details.get("pods") or [])
+
+            state["logger"].info("Collecting namespace-wide resources")
+            ns_counts = must_gather.collect_namespace_resources(None, collect_sensitive_data, collected_pods)
+
+            with status_lock:
+                collection_status["Namespace Resources"]["status"] = "✓ Complete"
+                collection_status["Namespace Resources"]["details"] = (
+                    f"{ns_counts['objects']} objects, {ns_counts['custom_resources']} CRs, {ns_counts['pods']} pods")
+                live.update(create_collection_status_table())
+        else:
+            state["logger"].info("Skipping namespace-wide collection (specific resources selected)")
+            with status_lock:
+                collection_status["Namespace Resources"]["status"] = "⊘ Skipped"
+                collection_status["Namespace Resources"]["details"] = "Specific resources selected"
+                live.update(create_collection_status_table())
+
+        # Phase 6: Create Tar File
         with status_lock:
             collection_status["Tar File"]["status"] = "🔄 Creating..."
             collection_status["Tar File"]["details"] = f"Compressing {namespace} MustGather..."
