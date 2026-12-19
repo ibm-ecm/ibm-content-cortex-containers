@@ -669,6 +669,13 @@ class GenerateAIServices:
             license_model = self._deployment_properties.get("LICENSE", "FNCM.PVUNonProd")
             shared_config['sc_ccx_license_model'] = license_model
 
+            # When Content is deployed in the same namespace, use Content's root CA secret
+            # so that AI Services trusts the same certificates (including the Navigator route cert).
+            content_deployed = bool(self._db_properties)
+            if content_deployed:
+                shared_config['root_ca_secret'] = "content-root-ca"
+                self._log_info("Content deployment detected - setting root_ca_secret to content-root-ca")
+
             # Add vault configuration if enabled
             if self._vault_enabled:
                 if 'sc_vault_configuration' not in shared_config:

@@ -17,6 +17,6 @@ spec:
   displayName: IBM Content Cortex Operator Catalog
   publisher: IBM
   sourceType: grpc
-  image: icr.io/cpopen/ibm-content-cortex-catalog@sha256:42c6ebcf46788e77b6fb173488e93482dfd40f91072f2658f49474b2ce624f5c
+  image: icr.io/cpopen/ibm-content-cortex-catalog@sha256:7dcafcefce273da033dc44a700dada170dc08a76cbbce8c7918991c2df3cb785
   grpcPodConfig:
     securityContextConfig: restricted
